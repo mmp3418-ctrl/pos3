@@ -5,6 +5,7 @@ import {
   validatePassword,
   validateUsername,
 } from "@/lib/auth/pos-user";
+import { parseTaxPercent } from "@/lib/pricing";
 import { MAX_ACTIVITY_LENGTH } from "@/lib/settings/options";
 import { toWesternDigits } from "@/lib/utils";
 
@@ -36,8 +37,6 @@ export const SETUP_CURRENCIES = [
   { code: "EUR", label: "يورو" },
 ] as const;
 
-export const RESET_CONFIRMATION = "تصفير";
-export const FIRST_RUN_RESET_CONFIRMATION = "إعادة";
 
 export type FieldErrors<K extends string> = Partial<Record<K, string>>;
 
@@ -48,6 +47,7 @@ export type StoreSetupInput = {
   phone: string;
   address: string;
   currency_code: string;
+  tax_rate: string;
 };
 
 export type StoreSetupValues = {
@@ -56,6 +56,7 @@ export type StoreSetupValues = {
   phone: string | null;
   address: string | null;
   currency_code: string;
+  tax_rate: number;
 };
 
 export type AdminSetupInput = {
@@ -120,6 +121,10 @@ export function validateStoreDetails(
   if (!SETUP_CURRENCIES.some((currency) => currency.code === input.currency_code)) {
     errors.currency_code = "اختر عملة من القائمة.";
   }
+  const taxRaw = String(input.tax_rate ?? "").trim();
+  if (taxRaw && parseTaxPercent(taxRaw) === null) {
+    errors.tax_rate = "أدخل نسبة ضريبة بين 0 و 100.";
+  }
   return errors;
 }
 
@@ -145,6 +150,7 @@ export function validateStoreSetup(
       phone: toWesternDigits(clean(input.phone)) || null,
       address: clean(input.address) || null,
       currency_code: clean(input.currency_code),
+      tax_rate: parseTaxPercent(String(input.tax_rate ?? "0")) ?? 0,
     },
   };
 }
@@ -185,10 +191,3 @@ export function validateAdminSetup(
   };
 }
 
-export function isResetConfirmed(value: unknown): boolean {
-  return typeof value === "string" && value.trim() === RESET_CONFIRMATION;
-}
-
-export function isFirstRunResetConfirmed(value: unknown): boolean {
-  return typeof value === "string" && value.trim() === FIRST_RUN_RESET_CONFIRMATION;
-}

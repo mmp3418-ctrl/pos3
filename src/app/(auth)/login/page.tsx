@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Store } from "lucide-react";
 
-import { FirstRunReset } from "@/components/setup/FirstRunReset";
 import { Icon } from "@/components/ui/Icon";
 import { LoginForm } from "@/app/(auth)/login/login-form";
 import {
@@ -63,7 +62,6 @@ export default function LoginPage() {
         <p className="mt-1.5 text-sm text-zinc-500">أدخل اسم المستخدم وكلمة المرور للمتابعة.</p>
         <div className="mt-8">
           <LoginForm isConfigured={isConfigured} />
-          <FirstRunReset />
         </div>
       </section>
     </main>

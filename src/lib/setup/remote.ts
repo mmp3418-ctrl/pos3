@@ -41,18 +41,30 @@ async function readHasUsers(db: AppDb, timeoutMs: number): Promise<boolean | nul
 }
 
 async function readSetupCompleted(db: AppDb, timeoutMs: number): Promise<boolean | null> {
-  const response = await fetchSettingsRow(db, "setup_completed", {
+  const response = await fetchSettingsRow(db, "*", {
     signal: AbortSignal.timeout(timeoutMs),
     retry: false,
   });
-  const stored = response.error ? null : parseSetupFlag(response.data?.setup_completed);
-  if (stored !== null || isUnreachable(response)) {
-    return stored;
+  if (isUnreachable(response)) {
+    return null;
+  }
+  if (!response.error && !response.data) {
+    return false;
+  }
+  if (!response.error && response.data) {
+    if ("setup_completed" in response.data) {
+      return parseSetupFlag(response.data.setup_completed) ?? false;
+    }
+    // Compact schemas have no setup flag; first-time setup records completion locally.
+    return false;
   }
 
   // Row security can hide store_settings before sign-in.
   const status = await db.rpc("get_setup_status").abortSignal(AbortSignal.timeout(timeoutMs));
-  return status.error ? null : parseSetupFlag(asRecord(status.data)?.setup_completed);
+  if (!status.error) {
+    return parseSetupFlag(asRecord(status.data)?.setup_completed);
+  }
+  return response.error?.code === "42703" || response.error?.code === "PGRST204" ? false : null;
 }
 
 export async function readRemoteSetupState(db: AppDb, timeoutMs = 5000): Promise<RemoteSetupState> {

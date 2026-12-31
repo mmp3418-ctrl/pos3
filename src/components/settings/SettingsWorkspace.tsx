@@ -32,7 +32,6 @@ import { HardwareSettingsTab } from "@/components/settings/HardwareSettingsTab";
 import { InvoicePreviewPanel } from "@/components/settings/InvoicePreviewPanel";
 import { ModulesSettingsPanel } from "@/components/settings/ModulesSettingsPanel";
 import { OperationsSettingsPanel } from "@/components/settings/OperationsSettingsPanel";
-import { SystemResetPanel } from "@/components/settings/SystemResetPanel";
 import { ThemeSwitcher } from "@/components/settings/ThemeSwitcher";
 import { UsersSettingsPanel } from "@/components/settings/UsersSettingsPanel";
 import {
@@ -489,7 +488,6 @@ export function SettingsWorkspace({
           <OfflineQueuePanel />
           <BackupPanel />
           <EnvironmentSelfCheck />
-          <SystemResetPanel />
         </>
       ) : null}
     </div>

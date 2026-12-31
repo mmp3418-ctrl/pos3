@@ -373,7 +373,10 @@ export function saveStoreAndAdminDualWrite({
       pending,
       pending_db_sync: true,
       db_error: null,
-      setup_completed: previous?.setup_completed === true || (!adminUser && patch.setup_completed !== true),
+      setup_completed:
+        previous?.setup_completed === true ||
+        patch.setup_completed === true ||
+        (!adminUser && patch.setup_completed !== true),
       session: sessionSnapshot(),
       updated_at: nextSettingsTime(previous?.updated_at, previous?.remote_updated_at),
       remote_updated_at: previous?.remote_updated_at ?? null,

@@ -127,6 +127,15 @@ export function DetailsStep({ values, errors, onChange }: StoreStepProps) {
         </select>
         {errors.currency_code ? <p className="field-error">{errors.currency_code}</p> : null}
       </div>
+      <SetupField
+        label="نسبة الضريبة (%)"
+        inputMode="decimal"
+        dir="ltr"
+        placeholder="0"
+        value={values.tax_rate}
+        error={errors.tax_rate}
+        onChange={(event) => onChange("tax_rate", event.target.value)}
+      />
       <div className="sm:col-span-2">
         <SetupField
           label="العنوان (اختياري)"

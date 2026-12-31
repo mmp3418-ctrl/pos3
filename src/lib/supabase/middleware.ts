@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { POS_SESSION_COOKIE, decodePosSession } from "@/lib/auth/pos-user";
 import { getSupabasePublicConfig } from "@/lib/env";
-import { readRemoteConfigured } from "@/lib/setup/remote";
+import { resolveStoreConfigured } from "@/lib/setup/access";
+import { readRemoteSetupState } from "@/lib/setup/remote";
 import { SETUP_COOKIE, SETUP_PATH, parseSetupFlag } from "@/lib/setup/state";
 import { createGuardedFetch } from "@/lib/supabase/network";
 import type { Database } from "@/types/database";
@@ -15,15 +16,19 @@ let configuredUntil = 0;
 let unreachableUntil = 0;
 
 /** Only a configured store is remembered, so finishing setup takes effect at once. */
-async function readConfigured(db: SupabaseClient<Database>, fresh: boolean): Promise<boolean | null> {
+async function readConfigured(
+  db: SupabaseClient<Database>,
+  fresh: boolean,
+  localFlag: boolean | null,
+): Promise<boolean | null> {
   if (!fresh && configuredUntil > Date.now()) {
     return true;
   }
   // An outage should not delay every page by the full timeout.
   if (!fresh && unreachableUntil > Date.now()) {
-    return null;
+    return localFlag;
   }
-  const configured = await readRemoteConfigured(db, 3000);
+  const configured = resolveStoreConfigured(await readRemoteSetupState(db, 3000), localFlag);
   configuredUntil = configured === true ? Date.now() + SETUP_CACHE_MS : 0;
   unreachableUntil = configured === null ? Date.now() + UNREACHABLE_CACHE_MS : 0;
   return configured;
@@ -67,15 +72,15 @@ export async function updateSession(request: NextRequest) {
     global: { fetch: createGuardedFetch("server") },
   });
   const onSetup = pathname === SETUP_PATH;
-  const remote = await readConfigured(supabase, onSetup || !signedIn || localFlag === false);
+  const configured = await readConfigured(supabase, onSetup || !signedIn || localFlag !== true, localFlag);
 
   if (onSetup) {
     // /login validates a stored session before letting it through.
-    return (remote ?? (signedIn || localFlag)) === true ? redirectTo(request, LOGIN_PATH) : NextResponse.next();
+    return configured === true ? redirectTo(request, LOGIN_PATH) : NextResponse.next();
   }
 
-  // Without an answer the browser decides from its IndexedDB copy.
-  if ((remote ?? (signedIn ? true : localFlag)) === false) {
+  // First launch stays on setup until users exist and store settings are initialized.
+  if (configured !== true) {
     return redirectTo(request, SETUP_PATH);
   }
 

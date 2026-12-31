@@ -24,7 +24,7 @@ import { parseHasUsers, resolveStoreConfigured } from "./access";
 import { normalizeStoreOptions, withOptionAliases } from "@/lib/settings/options";
 
 import { resolveSetupCompleted } from "./state";
-import { isFirstRunResetConfirmed, isResetConfirmed, validateAdminSetup, validateStoreSetup } from "./validation";
+import { validateAdminSetup, validateStoreSetup } from "./validation";
 
 const store = {
   category: "grocery",
@@ -49,12 +49,6 @@ test("store setup normalizes input and requires a custom activity for other", ()
   const invalid = validateStoreSetup({ ...store, store_name: " ", phone: "abc", currency_code: "XXX" });
   assert.ok(!invalid.ok);
   assert.deepEqual(Object.keys(invalid.errors).sort(), ["currency_code", "phone", "store_name"]);
-});
-
-test("first-run reset requires the explicit confirmation word", () => {
-  assert.equal(isFirstRunResetConfirmed("إعادة"), true);
-  assert.equal(isFirstRunResetConfirmed(" تصفير "), false);
-  assert.equal(isResetConfirmed("تصفير"), true);
 });
 
 test("admin setup accepts a username only and checks confirmation", () => {
@@ -95,23 +89,18 @@ test("unsynced settings override the database until they are sent", () => {
   });
 });
 
-test("reset needs the exact confirmation word", () => {
-  assert.equal(isResetConfirmed(" تصفير "), true);
-  assert.equal(isResetConfirmed("reset"), false);
-  assert.equal(isResetConfirmed(undefined), false);
-});
+test("setup stays open until users exist and store settings are initialized", () => {
+  const configured = (hasUsers: boolean | null, setupCompleted: boolean | null, local: boolean | null = null) =>
+    resolveStoreConfigured({ hasUsers, setupCompleted }, local);
 
-test("existing users or a finished setup keep devices out of setup", () => {
-  const configured = (hasUsers: boolean | null, setupCompleted: boolean | null) =>
-    resolveStoreConfigured({ hasUsers, setupCompleted });
-
-  assert.equal(configured(true, false), true);
-  assert.equal(configured(true, null), true);
-  assert.equal(configured(false, true), true);
-  assert.equal(configured(null, true), true);
+  assert.equal(configured(true, true), true);
+  assert.equal(configured(true, false), false);
+  assert.equal(configured(true, false, true), true);
+  assert.equal(configured(false, true), false);
   assert.equal(configured(false, false), false);
-  assert.equal(configured(false, null), false);
-  assert.equal(configured(null, false), null);
+  assert.equal(configured(null, false), false);
+  assert.equal(configured(true, null), null);
+  assert.equal(configured(true, null, true), true);
   assert.equal(configured(null, null), null);
 });
 

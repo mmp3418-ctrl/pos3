@@ -1,8 +1,9 @@
 /**
- * done: the store already has users or a finished setup.
- * create: an empty store, so the first admin account is created.
+ * done: users exist and store settings are initialized.
+ * create: no users yet, so the first admin account is created.
+ * store: users exist, but store settings still need first-time initialization.
  */
-export type SetupAccess = "done" | "create";
+export type SetupAccess = "done" | "create" | "store";
 
 /** Each value is null when the database gave no answer for it. */
 export type RemoteSetupState = {
@@ -11,14 +12,28 @@ export type RemoteSetupState = {
 };
 
 /**
- * Whether the store is already in use. Existing users or a finished setup
- * settle it; null means the database could not say whether users exist.
+ * Whether the store is ready for login. Zero users or uninitialized settings
+ * keep the device on first-time setup. A local completion flag covers compact
+ * schemas that have no setup_completed column.
  */
-export function resolveStoreConfigured({ hasUsers, setupCompleted }: RemoteSetupState): boolean | null {
-  if (hasUsers === true || setupCompleted === true) {
+export function resolveStoreConfigured(
+  { hasUsers, setupCompleted }: RemoteSetupState,
+  localCompleted: boolean | null = null,
+): boolean | null {
+  const setupReady =
+    setupCompleted === true || localCompleted === true
+      ? true
+      : setupCompleted === false
+        ? false
+        : localCompleted;
+
+  if (hasUsers === false || setupReady === false) {
+    return false;
+  }
+  if (hasUsers === true && setupReady === true) {
     return true;
   }
-  return hasUsers === false ? false : null;
+  return null;
 }
 
 /**

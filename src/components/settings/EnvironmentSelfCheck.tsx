@@ -106,7 +106,7 @@ export function EnvironmentSelfCheck() {
     ["الاتصال بقاعدة البيانات", describe(health?.databaseReachable, "غير متصل", latency)],
     ["وصول الحساب إلى بيانات المتجر", describe(health?.dataAccessReady, "محجوب، يلزم الترحيل 019", "متاح")],
     ["تخزين الشعار", describe(health?.bucketReady)],
-    ["الإعداد الأول والتصفير", describe(health?.setupReady, "محلي فقط، يلزم الترحيل 018")],
+    ["الإعداد الأول", describe(health?.setupReady, "محلي فقط، يلزم الترحيل 018")],
     ["دالة تسجيل الدخول", health?.loginReady ? health.loginRpc ?? "جاهزة" : describe(health?.loginReady, "غير مثبتة")],
     ["تفاصيل خطأ الدخول", health?.loginDiagnostic ?? "—"],
     ["حفظ هوية المستندات", describe(health?.snapshotsReady, "محلي فقط، يلزم الترحيل 018")],

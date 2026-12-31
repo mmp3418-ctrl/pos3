@@ -25,8 +25,17 @@ import {
 import { validateLogoFile } from "@/lib/uploads/logo";
 import { cn } from "@/lib/utils";
 
-const STEPS = ["نشاط المحل", "بيانات المحل", "شعار المحل", "حساب المدير"] as const;
+const STORE_STEPS = ["نشاط المحل", "بيانات المحل", "شعار المحل"] as const;
 const EMPTY_ADMIN: AdminSetupInput = { full_name: "", username: "", password: "", confirm_password: "" };
+const EMPTY_STORE: StoreSetupInput = {
+  category: "",
+  custom_activity: "",
+  store_name: "",
+  phone: "",
+  address: "",
+  currency_code: "LYD",
+  tax_rate: "0",
+};
 const NETWORK_ERROR = "تعذر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.";
 
 type Logo = { file: File; url: string };
@@ -47,6 +56,7 @@ async function readUnsyncedDraft(): Promise<StoreSetupInput | null> {
   };
   const activity = text("business_activity");
   const known = BUSINESS_CATEGORIES.find((entry) => entry.label === activity);
+  const tax = record.settings.tax_rate;
   return {
     category: known?.id ?? (activity ? "other" : ""),
     custom_activity: known ? "" : activity,
@@ -54,6 +64,7 @@ async function readUnsyncedDraft(): Promise<StoreSetupInput | null> {
     phone: text("phone"),
     address: text("address"),
     currency_code: text("currency_code") || "LYD",
+    tax_rate: typeof tax === "number" ? String(tax > 1 ? tax : tax * 100) : "0",
   };
 }
 
@@ -61,14 +72,7 @@ export function SetupWizard() {
   const [status, setStatus] = useState<SetupAccess | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
-  const [store, setStore] = useState<StoreSetupInput>({
-    category: "",
-    custom_activity: "",
-    store_name: "",
-    phone: "",
-    address: "",
-    currency_code: "LYD",
-  });
+  const [store, setStore] = useState<StoreSetupInput>(EMPTY_STORE);
   const [admin, setAdmin] = useState<AdminSetupInput>(EMPTY_ADMIN);
   const [storeErrors, setStoreErrors] = useState<FieldErrors<keyof StoreSetupInput>>({});
   const [adminErrors, setAdminErrors] = useState<FieldErrors<keyof AdminSetupInput>>({});
@@ -79,6 +83,9 @@ export function SetupWizard() {
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const needsAdmin = status !== "store";
+  const steps = needsAdmin ? [...STORE_STEPS, "حساب المدير"] : [...STORE_STEPS];
+  const lastStep = steps.length - 1;
 
   const load = useCallback(async () => {
     try {
@@ -139,10 +146,10 @@ export function SetupWizard() {
       goTo(hasErrors(validateActivity(store)) ? 0 : 1);
       return;
     }
-    const checked = validateAdminSetup(admin);
-    setAdminErrors(checked.ok ? {} : checked.errors);
+    const checked = needsAdmin ? validateAdminSetup(admin) : { ok: true as const, values: null };
+    setAdminErrors(checked.ok || !needsAdmin ? {} : checked.errors);
     if (!checked.ok) {
-      goTo(3);
+      goTo(lastStep);
       return;
     }
 
@@ -157,13 +164,11 @@ export function SetupWizard() {
     }
     if (result.ok) {
       setFinished(result.saved);
+    } else if (result.step === "logo") {
+      goTo(2);
+      setLogoError(result.error);
     } else {
-      if (result.step === "logo") {
-        goTo(2);
-        setLogoError(result.error);
-      } else {
-        setError(result.error);
-      }
+      setError(result.error);
     }
 
     submitting.current = false;
@@ -172,7 +177,7 @@ export function SetupWizard() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (step === 3) {
+    if (step === lastStep) {
       void finish();
       return;
     }
@@ -199,7 +204,7 @@ export function SetupWizard() {
         <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
           <Icon icon={Store} />
         </span>
-        <h1 className="text-lg font-semibold">إعداد المنظومة</h1>
+        <h1 className="text-lg font-semibold text-foreground">إعداد المنظومة</h1>
       </div>
 
       <div className="mt-8">
@@ -231,8 +236,8 @@ export function SetupWizard() {
           <SetupResultView initial={finished} onEdit={() => setFinished(null)} />
         ) : (
           <form onSubmit={handleSubmit} noValidate>
-            <ol className="grid grid-cols-4 gap-2" aria-label="خطوات الإعداد">
-              {STEPS.map((label, index) => (
+            <ol className={cn("grid gap-2", steps.length === 4 ? "grid-cols-4" : "grid-cols-3")} aria-label="خطوات الإعداد">
+              {steps.map((label, index) => (
                 <li key={label} aria-current={index === step ? "step" : undefined}>
                   <span
                     className={cn(
@@ -246,10 +251,10 @@ export function SetupWizard() {
             </ol>
             <p className="mt-5 text-muted">
               الخطوة <span className="tabular-nums">{step + 1}</span> من{" "}
-              <span className="tabular-nums">{STEPS.length}</span>
+              <span className="tabular-nums">{steps.length}</span>
             </p>
-            <h2 ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold outline-none focus-visible:shadow-none">
-              {STEPS[step]}
+            <h2 ref={headingRef} tabIndex={-1} className="mt-1 text-2xl font-semibold text-foreground outline-none focus-visible:shadow-none">
+              {steps[step]}
             </h2>
 
             <div className="mt-6 min-h-72">
@@ -268,7 +273,7 @@ export function SetupWizard() {
                   }}
                 />
               ) : null}
-              {step === 3 ? (
+              {step === 3 && needsAdmin ? (
                 <AdminStep
                   values={admin}
                   errors={adminErrors}
@@ -292,7 +297,7 @@ export function SetupWizard() {
                   <span />
                 )}
                 <button type="submit" disabled={pending} className="btn-primary">
-                  {step < 3 ? (
+                  {step < lastStep ? (
                     <>
                       {step === 2 && !logo ? "تخطي" : "التالي"}
                       <Icon icon={ArrowLeft} />
