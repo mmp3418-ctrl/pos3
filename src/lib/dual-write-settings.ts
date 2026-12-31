@@ -135,10 +135,21 @@ async function createAdmin(entry: { admin: DualWriteAdmin; attempted: boolean })
     })
     .abortSignal(timeoutSignal(RPC_TIMEOUT_MS));
   if (error) {
+    if (error.code === "23505") {
+      const signedIn = await signIn(username, admin.password);
+      if (signedIn.ok) {
+        return;
+      }
+      throw new Error("حساب المدير موجود مسبقًا. استخدم كلمة مرور الحساب المسجّل أو سجّل الدخول.");
+    }
     throw new Error(isMissingFunction(error) ? "دالة إنشاء المستخدمين غير مثبتة في قاعدة البيانات." : errorText(error));
   }
   const created = readAuthEnvelope(data, "تعذر إنشاء حساب المدير. تحقق من البيانات ثم أعد المحاولة.");
   if (!created.ok) {
+    const signedIn = await signIn(username, admin.password);
+    if (signedIn.ok) {
+      return;
+    }
     entry.attempted = false;
     throw new Error(created.error);
   }

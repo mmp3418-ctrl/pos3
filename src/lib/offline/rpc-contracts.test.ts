@@ -127,6 +127,10 @@ test("users are created, signed in and listed with their permissions", async () 
       return { ok: true, id: "u2" };
     },
   };
+  functions.verify_pos_login = {
+    args: ["p_username", "p_password"],
+    run: (a) => (a.p_password === "1234" ? { ok: true, user: users[0] } : { ok: false, error: "invalid_credentials" }),
+  };
   functions.authenticate_pos_user = {
     args: ["p_username", "p_password"],
     run: (a) => (a.p_password === "1234" ? { ok: true, ...users[0] } : { ok: false, error: "invalid_login" }),
@@ -144,6 +148,7 @@ test("users are created, signed in and listed with their permissions", async () 
   const session = await authenticatePosUser(db, "ali", "1234");
   assert.ok(session.ok);
   assert.equal(session.session.user.permissions.expenses, false);
+  assert.equal(calls.some((call) => call.name === "rpc/verify_pos_login"), true);
   const listed = await listPosUsers(db);
   assert.ok(listed.ok);
   assert.deepEqual(listed.users[0].permissions, permissions);

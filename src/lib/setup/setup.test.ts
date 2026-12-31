@@ -24,7 +24,7 @@ import { parseHasUsers, resolveStoreConfigured } from "./access";
 import { normalizeStoreOptions, withOptionAliases } from "@/lib/settings/options";
 
 import { resolveSetupCompleted } from "./state";
-import { isResetConfirmed, validateAdminSetup, validateStoreSetup } from "./validation";
+import { isFirstRunResetConfirmed, isResetConfirmed, validateAdminSetup, validateStoreSetup } from "./validation";
 
 const store = {
   category: "grocery",
@@ -49,6 +49,12 @@ test("store setup normalizes input and requires a custom activity for other", ()
   const invalid = validateStoreSetup({ ...store, store_name: " ", phone: "abc", currency_code: "XXX" });
   assert.ok(!invalid.ok);
   assert.deepEqual(Object.keys(invalid.errors).sort(), ["currency_code", "phone", "store_name"]);
+});
+
+test("first-run reset requires the explicit confirmation word", () => {
+  assert.equal(isFirstRunResetConfirmed("إعادة"), true);
+  assert.equal(isFirstRunResetConfirmed(" تصفير "), false);
+  assert.equal(isResetConfirmed("تصفير"), true);
 });
 
 test("admin setup accepts a username only and checks confirmation", () => {

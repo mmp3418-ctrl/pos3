@@ -89,6 +89,27 @@ export function clearInstanceStorage(storage: Storage): void {
   }
 }
 
+const STALE_APP_KEY = /pos1_demo|pos2_|unconfigured:|^manzuma\./i;
+
+/** Current instance keys plus leftover demo or earlier-copy caches. */
+export function isAppStorageKey(key: string): boolean {
+  return isInstanceScoped(key) || key === LEGACY_CLAIM_KEY || STALE_APP_KEY.test(key);
+}
+
+/** Clears this app's browser storage, including stale demo instance caches. */
+export function clearAppStorage(storage: Storage): void {
+  const keys: string[] = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (key && isAppStorageKey(key)) {
+      keys.push(key);
+    }
+  }
+  for (const key of keys) {
+    storage.removeItem(key);
+  }
+}
+
 // Storage written before names carried an instance key. The first instance
 // opened on this address adopts it; any later one leaves it alone.
 export const LEGACY_CLAIM_KEY = "manzuma.adopted-by";

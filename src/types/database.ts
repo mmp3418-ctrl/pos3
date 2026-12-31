@@ -604,7 +604,15 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      verify_pos_login: {
+        Args: { p_username: string; p_password: string };
+        Returns: Json;
+      };
       authenticate_pos_user: {
+        Args: { p_username: string; p_password: string };
+        Returns: Json;
+      };
+      pos_login: {
         Args: { p_username: string; p_password: string };
         Returns: Json;
       };

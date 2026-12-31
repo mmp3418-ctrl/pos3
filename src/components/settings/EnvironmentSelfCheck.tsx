@@ -20,6 +20,9 @@ type HealthState = {
   latencyMs: number | null;
   setupReady: boolean;
   snapshotsReady: boolean;
+  loginReady: boolean;
+  loginRpc: string | null;
+  loginDiagnostic: string | null;
   environment: "production" | "development";
 };
 
@@ -104,6 +107,8 @@ export function EnvironmentSelfCheck() {
     ["وصول الحساب إلى بيانات المتجر", describe(health?.dataAccessReady, "محجوب، يلزم الترحيل 019", "متاح")],
     ["تخزين الشعار", describe(health?.bucketReady)],
     ["الإعداد الأول والتصفير", describe(health?.setupReady, "محلي فقط، يلزم الترحيل 018")],
+    ["دالة تسجيل الدخول", health?.loginReady ? health.loginRpc ?? "جاهزة" : describe(health?.loginReady, "غير مثبتة")],
+    ["تفاصيل خطأ الدخول", health?.loginDiagnostic ?? "—"],
     ["حفظ هوية المستندات", describe(health?.snapshotsReady, "محلي فقط، يلزم الترحيل 018")],
     ["اتصال الجهاز", describe(device?.online, "غير متصل", "متصل")],
     ["التخزين المحلي", describe(device?.storage)],

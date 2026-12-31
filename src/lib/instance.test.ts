@@ -11,6 +11,7 @@ import {
   SERVICE_WORKER_URL,
   adoptLegacyKeys,
   ownsLegacyStorage,
+  clearAppStorage,
   clearInstanceStorage,
   deriveInstanceKey,
   instanceKey,
@@ -130,6 +131,24 @@ test("clearing storage keeps other deployments' entries", () => {
   } as unknown as Storage;
   clearInstanceStorage(storage);
   assert.deepEqual([...data.keys()], ["manzuma.theme.v1", "elsewhere:manzuma.theme.v1"]);
+});
+
+test("first-run reset also drops leftover demo caches", () => {
+  const data = new Map([
+    ["pos1_demo:manzuma.theme.v1", "demo"],
+    ["manzuma.theme.v1", "legacy"],
+    [instanceScoped("one"), "1"],
+    ["elsewhere:manzuma.theme.v1", "other"],
+  ]);
+  const storage = {
+    get length() {
+      return data.size;
+    },
+    key: (index: number) => [...data.keys()][index] ?? null,
+    removeItem: (key: string) => void data.delete(key),
+  } as unknown as Storage;
+  clearAppStorage(storage);
+  assert.deepEqual([...data.keys()], ["elsewhere:manzuma.theme.v1"]);
 });
 
 function loadWorker(path: string, existing: string[]) {

@@ -4,16 +4,19 @@ import { readPosSession } from "@/lib/auth/pos-session";
 import { clearSessionCache, wipeSessionCache } from "@/lib/cache/session-cache";
 import { isMissingFunction } from "@/lib/data/pos-users";
 import { saveStoreAndAdminDualWrite } from "@/lib/dual-write-settings";
-import { clearInstanceStorage, isInstanceScoped } from "@/lib/instance";
-import { clearCachedShells, clearOfflineDb } from "@/lib/offline-db";
+import { POS_SESSION_COOKIE } from "@/lib/auth/pos-user";
+import { clearAppStorage, clearInstanceStorage, isAppStorageKey, isInstanceScoped } from "@/lib/instance";
+import { clearCachedShells, clearOfflineDb, deleteScopedOfflineDatabases } from "@/lib/offline-db";
 import { ensureOnline } from "@/lib/offline/connectivity";
 import type { SetupAccess } from "@/lib/setup/access";
 import type { ResetResponse, SetupResult } from "@/lib/setup/contract";
 import { checkStoreConfigured } from "@/lib/setup/guard";
 import { readRemoteConfigured } from "@/lib/setup/remote";
-import { SETUP_PATH, markLocalSetupFlag } from "@/lib/setup/state";
+import { SETUP_COOKIE, SETUP_PATH, markLocalSetupFlag } from "@/lib/setup/state";
 import {
+  FIRST_RUN_RESET_CONFIRMATION,
   RESET_CONFIRMATION,
+  isFirstRunResetConfirmed,
   isResetConfirmed,
   type AdminSetupValues,
   type StoreSetupValues,
@@ -110,15 +113,50 @@ export async function requestSystemReset(
   return { ok: false, error: "تعذر تصفير قاعدة البيانات ولم يُحذف أي شيء." };
 }
 
-export async function clearDeviceDataAndRestart(needsSetup: boolean): Promise<void> {
+function expireCookie(name: string): void {
+  document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
+async function clearBrowserAppState(): Promise<void> {
   await signOut();
   wipeSessionCache();
   await clearOfflineDb();
+  await deleteScopedOfflineDatabases();
   clearInstanceStorage(window.localStorage);
+  clearAppStorage(window.localStorage);
+  try {
+    window.sessionStorage.clear();
+  } catch (error) {
+    console.warn("session storage could not be cleared", error);
+  }
+  expireCookie(POS_SESSION_COOKIE);
+  expireCookie(SETUP_COOKIE);
   if ("caches" in window) {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(isInstanceScoped).map((key) => caches.delete(key)));
+    await Promise.all(keys.filter((key) => isInstanceScoped(key) || isAppStorageKey(key)).map((key) => caches.delete(key)));
   }
+}
+
+export async function clearDeviceDataAndRestart(needsSetup: boolean): Promise<void> {
+  await clearBrowserAppState();
   markLocalSetupFlag(!needsSetup);
   window.location.replace(needsSetup ? SETUP_PATH : "/login");
+}
+
+/** Clears this device and returns to first-time setup or login without touching cloud data. */
+export async function resetForFirstRun(confirmation: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isFirstRunResetConfirmed(confirmation)) {
+    return { ok: false, error: `اكتب «${FIRST_RUN_RESET_CONFIRMATION}» للتأكيد.` };
+  }
+
+  await clearBrowserAppState();
+  let needsSetup = false;
+  try {
+    const configured = await readRemoteConfigured(createClient());
+    needsSetup = configured === false;
+  } catch (cause) {
+    console.warn("first-run reset status failed", cause);
+  }
+  window.location.replace(needsSetup ? SETUP_PATH : "/login");
+  return { ok: true };
 }

@@ -37,6 +37,7 @@ export const SETUP_CURRENCIES = [
 ] as const;
 
 export const RESET_CONFIRMATION = "تصفير";
+export const FIRST_RUN_RESET_CONFIRMATION = "إعادة";
 
 export type FieldErrors<K extends string> = Partial<Record<K, string>>;
 
@@ -186,4 +187,8 @@ export function validateAdminSetup(
 
 export function isResetConfirmed(value: unknown): boolean {
   return typeof value === "string" && value.trim() === RESET_CONFIRMATION;
+}
+
+export function isFirstRunResetConfirmed(value: unknown): boolean {
+  return typeof value === "string" && value.trim() === FIRST_RUN_RESET_CONFIRMATION;
 }

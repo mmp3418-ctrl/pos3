@@ -267,6 +267,46 @@ export async function clearCachedShells(): Promise<void> {
   }
 }
 
+const STALE_OFFLINE_DB = /manzuma-offline|pos1_demo|pos2_|unconfigured/i;
+
+async function deleteDatabase(name: string): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const request = window.indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+}
+
+/** Drops this instance database and leftover demo or earlier-copy databases. */
+export async function deleteScopedOfflineDatabases(): Promise<void> {
+  if (!canUseIdb()) {
+    return;
+  }
+  if (connection) {
+    try {
+      (await connection).close();
+    } catch (error) {
+      console.warn("closing offline storage failed", error);
+    }
+    connection = null;
+  }
+
+  const names = new Set<string>([DB_NAME]);
+  try {
+    const listed = (await window.indexedDB.databases?.()) ?? [];
+    for (const entry of listed) {
+      if (entry.name && (entry.name === DB_NAME || STALE_OFFLINE_DB.test(entry.name))) {
+        names.add(entry.name);
+      }
+    }
+  } catch (error) {
+    console.warn("listing offline databases failed", error);
+  }
+
+  await Promise.all([...names].map((name) => deleteDatabase(name)));
+}
+
 /** Clears every store and blocks later writes until the page reloads. */
 export async function clearOfflineDb(): Promise<boolean> {
   writesFrozen = true;

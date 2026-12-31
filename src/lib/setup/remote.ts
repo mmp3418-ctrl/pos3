@@ -1,5 +1,6 @@
 import { asRecord } from "@/lib/auth/pos-user";
 import type { AppDb } from "@/lib/data/db";
+import { hasPosUsers, isMissingFunction } from "@/lib/data/pos-users";
 import { fetchSettingsRow } from "@/lib/settings/canonical-row";
 import { parseHasUsers, resolveStoreConfigured, type RemoteSetupState } from "@/lib/setup/access";
 import { parseSetupFlag } from "@/lib/setup/state";
@@ -22,11 +23,16 @@ async function readHasUsers(db: AppDb, timeoutMs: number): Promise<boolean | nul
     return answer;
   }
 
+  // Seeded stores may expose pos_users without has_pos_users or list_pos_users.
+  if (response.error && isMissingFunction(response.error)) {
+    return hasPosUsers(db, timeoutMs);
+  }
+
   // Databases without has_pos_users still answer through the user list.
   const listed = await db.rpc("list_pos_users").abortSignal(AbortSignal.timeout(timeoutMs));
   if (listed.error) {
     console.warn("pos users check failed", listed.error.code || "network");
-    return null;
+    return hasPosUsers(db, timeoutMs);
   }
   const body = asRecord(listed.data);
   const rows = Array.isArray(listed.data) ? listed.data : body?.ok === false ? null : body?.users;

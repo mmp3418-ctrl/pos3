@@ -226,7 +226,8 @@ npm run dev
 
 ## الإعداد الأول والتصفير
 
-- عند فتح التطبيق يسأل الخادم والمتصفح قاعدة البيانات عن `has_pos_users()` و`store_settings.setup_completed`. إذا كانت إحداهما `true` تُفتح `/login` أو الجلسة المحفوظة. عند انقطاع الاتصال يُعتمد على الجلسة والإعدادات المحفوظة في IndexedDB.
+- عند فتح التطبيق يسأل الخادم والمتصفح قاعدة البيانات عن `has_pos_users()` و`store_settings.setup_completed`. إذا غابت دوال المستخدمين يُقرأ جدول `pos_users`. وجود مستخدم أو اكتمال الإعداد يفتح `/login` أو الجلسة المحفوظة. عند انقطاع الاتصال يُعتمد على الجلسة والإعدادات المحفوظة في IndexedDB.
+- من شاشتي الدخول والإعداد يمكن «إعادة ضبط المنظومة لأول مرة» بعد كتابة `إعادة`. يمسح ذلك تخزين هذا الجهاز فقط، بما فيه بقايا النسخ التجريبية، ثم يعيد الإعداد الأول أو تسجيل الدخول حسب وجود الحسابات في القاعدة.
 - عندما لا يوجد أي مستخدم ولم يكتمل الإعداد تُفتح `/setup`: نشاط المحل، ثم الاسم والهاتف والعنوان والعملة، ثم الشعار، ثم حساب المدير. يُرفع الشعار مباشرة إلى حاوية `store-assets` ويُحفظ رابطه العام في `store_settings.logo_url`.
 - اسم المستخدم من 2 إلى 32 حرفًا، وكلمة المرور 4 خانات على الأقل.
 - `تصفير المنظومة بالكامل` في تبويب النظام للمدير فقط، ويتطلب كتابة `تصفير` في نافذة التأكيد. يحذف بيانات التشغيل في معاملة واحدة ويمسح IndexedDB و`sessionStorage` و`localStorage` والذاكرة المؤقتة، ثم يفتح `/login`.
@@ -246,10 +247,12 @@ npm run dev
 | الدالة أو المسار | المدخلات | الاستجابة |
 | --- | --- | --- |
 | `upsert_store_settings_sync` | `p_payload` (كائن JSON بالإعدادات مع `id: "default"`) | `{ ok, id, updated_at }` بعد الترقية؛ النجاح ما لم تُرجع خطأ أو `ok: false` |
-| `authenticate_pos_user` | `p_username`, `p_password` | `{ ok, user, session_token? }` |
+| `verify_pos_login` | `p_username`, `p_password` | الدالة الأساسية للدخول. `{ ok, user? }` أو `{ ok: false, error }` |
+| `authenticate_pos_user` | `p_username`, `p_password` | بديل إن غابت `verify_pos_login`. `{ ok, user, session_token? }` |
+| `pos_login` | `p_username`, `p_password` | بديل إضافي بنفس المدخلات |
 | `create_pos_user` | `p_username`, `p_password`, `p_full_name`, `p_role`, `p_permissions` | `{ ok, id, role, username }` |
-| `has_pos_users` | لا شيء | `true` عند وجود مستخدم. إن غابت الدالة يُستخدم `list_pos_users` |
-| `list_pos_users` | لا شيء | مصفوفة مستخدمين مع `permissions` |
+| `has_pos_users` | لا شيء | `true` عند وجود مستخدم. إن غابت الدالة يُستخدم `list_pos_users` ثم جدول `pos_users` |
+| `list_pos_users` | لا شيء | مصفوفة مستخدمين مع `permissions`. إن غابت تُقرأ الأعمدة الآمنة من `pos_users` |
 | `update_pos_user` | `p_target_id`, `p_actor_id` واختياريًا `p_full_name`, `p_role`, `p_permissions`, `p_is_active`, `p_new_password` | `{ ok }` |
 | `reset_system` | للمدير: `p_confirmation`, `p_keep_profiles` | `{ ok }` |
 | `GET /api/settings/health` | جلسة مسجّلة | نتائج الفحص الذاتي |

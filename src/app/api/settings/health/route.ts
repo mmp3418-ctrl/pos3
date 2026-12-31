@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 
+import {
+  LOGIN_RPC_NAMES,
+  formatLoginDiagnostic,
+  isMissingLoginFunction,
+  isSchemaCacheReloading,
+} from "@/lib/auth/login-rpc";
 import { getAuthenticatedProfile } from "@/lib/auth/session";
 import { getSupabasePublicConfig } from "@/lib/env";
 import { fetchSettingsRow } from "@/lib/settings/canonical-row";
@@ -23,12 +29,15 @@ export async function GET() {
   let dataAccessReady = false;
   let setupReady = false;
   let snapshotsReady = false;
+  let loginReady = false;
+  let loginRpc: string | null = null;
+  let loginDiagnostic: string | null = null;
 
   if (publicConfig) {
     try {
       const supabase = await createClient();
       const started = Date.now();
-      const [listed, settings, setup, snapshots] = await Promise.all([
+      const [listed, settings, setup, snapshots, users] = await Promise.all([
         supabase.storage.from("store-assets").list("", { limit: 1 }),
         fetchSettingsRow(supabase, "id", { signal: AbortSignal.timeout(5000) }).then((result) => {
             latencyMs = Date.now() - started;
@@ -36,11 +45,24 @@ export async function GET() {
           }),
         supabase.rpc("get_setup_status"),
         supabase.from("document_store_snapshots").select("document_key").limit(1),
+        supabase.from("pos_users" as never).select("id").limit(1),
       ]);
       databaseReachable = !settings.error;
       dataAccessReady = settings.data !== null;
-      setupReady = !setup.error;
+      setupReady = !setup.error || !(users.error && users.error.code === "PGRST205");
       snapshotsReady = !snapshots.error;
+
+      for (const name of LOGIN_RPC_NAMES) {
+        const probe = await supabase.rpc(name, { p_username: "health_probe", p_password: "health_probe" });
+        if (!probe.error || (!isMissingLoginFunction(probe.error) && !isSchemaCacheReloading(probe.error))) {
+          loginReady = true;
+          loginRpc = name;
+          loginDiagnostic =
+            probe.error && process.env.NODE_ENV !== "production" ? formatLoginDiagnostic(probe.error) : null;
+          break;
+        }
+        loginDiagnostic = process.env.NODE_ENV !== "production" ? formatLoginDiagnostic(probe.error) : null;
+      }
       if (listed.error) {
         bucketMessage = "تخزين الشعار غير جاهز.";
       } else {
@@ -63,6 +85,9 @@ export async function GET() {
       latencyMs,
       setupReady,
       snapshotsReady,
+      loginReady,
+      loginRpc,
+      loginDiagnostic,
       environment: process.env.NODE_ENV === "production" ? "production" : "development",
     },
     { headers: { "Cache-Control": "no-store" } },
