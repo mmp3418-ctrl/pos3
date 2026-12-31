@@ -22,7 +22,8 @@ import {
   type PosPermissions,
 } from "@/lib/auth/pos-user";
 import { afterSuccessfulMutation } from "@/lib/data/mutate";
-import { createPosUser, updatePosUser, type StoreUserRow } from "@/lib/data/pos-users";
+import { type StoreUserRow } from "@/lib/data/pos-users";
+import { createPosUserLocalFirst, updatePosUserLocalFirst } from "@/lib/offline/user-local";
 import { hasErrors, type FieldErrors } from "@/lib/setup/validation";
 import { createClient } from "@/lib/supabase/client";
 import { ensureOnline, isOnline } from "@/lib/offline/connectivity";
@@ -159,17 +160,17 @@ function UserEditor({
   const { pending, run } = useMutationLock();
 
   async function apply(
-    changes: Omit<Parameters<typeof updatePosUser>[1], "actorId" | "userId">,
+    changes: Omit<Parameters<typeof updatePosUserLocalFirst>[1], "actorId" | "userId">,
     success: string,
     report: (feedback: Feedback) => void,
   ): Promise<boolean> {
     report({});
-    const result = await updatePosUser(createClient(), { actorId, userId: user.id, ...changes });
+    const result = await updatePosUserLocalFirst(createClient(), { actorId, userId: user.id, ...changes });
     if (!result.ok) {
       report({ error: result.error });
       return false;
     }
-    report({ success });
+    report({ success: result.pending ? "حُفظت بيانات المستخدم على الجهاز وستُرسل عند الاتصال." : success });
     await onSaved();
     return true;
   }
@@ -302,7 +303,7 @@ function AddUserForm({ onAdded }: { onAdded: () => Promise<void> }) {
     }
 
     void run("add", async () => {
-      const result = await createPosUser(createClient(), { ...values, role, permissions });
+      const result = await createPosUserLocalFirst(createClient(), { ...values, role, permissions });
       if (!result.ok) {
         setFeedback({ error: result.error });
         return;
@@ -310,7 +311,7 @@ function AddUserForm({ onAdded }: { onAdded: () => Promise<void> }) {
       setValues(EMPTY_USER);
       setRole("cashier");
       setPermissions(DEFAULT_CASHIER_PERMISSIONS);
-      setFeedback({ success: "تمت إضافة المستخدم." });
+      setFeedback({ success: result.pending ? "حُفظ المستخدم على الجهاز وسيُرسل عند الاتصال." : "تمت إضافة المستخدم." });
       await onAdded();
     });
   }

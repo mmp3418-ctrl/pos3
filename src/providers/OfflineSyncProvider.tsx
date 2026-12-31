@@ -19,7 +19,8 @@ import {
   reportConnectivity,
 } from "@/lib/offline/connectivity";
 import { onBackgroundSync, scheduleBackgroundSync, schedulePeriodicSync } from "@/lib/offline/durable/background-sync";
-import { discardOperation, retryOperation } from "@/lib/offline/engine";
+import { discardOperation, retryFailedOperations, retryOperation } from "@/lib/offline/engine";
+import { verifyOfflineFirstContract, type OfflineFirstReport } from "@/lib/offline/verify-contract";
 import { ensureMirror } from "@/lib/offline/mirror";
 import type { SyncItem } from "@/lib/offline/operations";
 import { countQueue, isUnsynced } from "@/lib/offline/queue";
@@ -49,7 +50,9 @@ type OfflineSyncContextValue = {
   message: string | null;
   syncNow: () => Promise<void>;
   retry: (id: string) => Promise<void>;
+  retryFailed: () => Promise<void>;
   discard: (id: string) => Promise<void>;
+  contract: OfflineFirstReport | null;
 };
 
 const OfflineSyncContext = createContext<OfflineSyncContextValue | null>(null);
@@ -62,6 +65,7 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
   const [settingsPending, setSettingsPending] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [contract, setContract] = useState<OfflineFirstReport | null>(null);
   const readTicket = useRef(0);
 
   const refreshLocalState = useCallback(() => {
@@ -82,6 +86,13 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
         }
       })
       .catch((error: unknown) => console.warn("reading the sync queue failed", error));
+    void verifyOfflineFirstContract()
+      .then((report) => {
+        if (ticket === readTicket.current) {
+          setContract(report);
+        }
+      })
+      .catch((error: unknown) => console.warn("offline contract check failed", error));
   }, []);
 
   const syncNow = useCallback(async () => {
@@ -215,9 +226,11 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       message,
       syncNow,
       retry: retryOperation,
+      retryFailed: retryFailedOperations,
       discard: discardOperation,
+      contract,
     };
-  }, [items, legacySales, message, online, settingsPending, syncNow, syncing]);
+  }, [contract, items, legacySales, message, online, settingsPending, syncNow, syncing]);
 
   return (
     <OfflineSyncContext.Provider value={value}>{children}</OfflineSyncContext.Provider>

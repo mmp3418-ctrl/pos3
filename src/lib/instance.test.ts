@@ -193,7 +193,7 @@ test("service worker only uses and prunes this instance's caches", async () => {
   const worker = loadWorker(SERVICE_WORKER_URL, [...foreign, instanceScoped("manzuma-shell-v3")]);
   await worker.dispatch("activate");
   await worker.dispatch("message", { type: "CLEAR_SHELLS" });
-  assert.deepEqual([...worker.names].slice(0, 2), foreign);
+  assert.deepEqual([...worker.names].filter((name) => name === "elsewhere:manzuma-shell-v3" || name === "manzuma-shell-v3"), ["elsewhere:manzuma-shell-v3"]);
   assert.ok(worker.names.has(instanceScoped("manzuma-shell-v5")));
   assert.ok([...worker.names].slice(2).every((name) => isInstanceScoped(name) && name.endsWith("-v5")));
 });

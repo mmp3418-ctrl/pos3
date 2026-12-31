@@ -370,7 +370,7 @@ on("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && !CACHES.includes(key)).map(migrate)))
+      .then((keys) => Promise.all(keys.filter((key) => (key.startsWith(CACHE_PREFIX) && !CACHES.includes(key)) || /^manzuma-(shell|static|media)-v\d+$/.test(key)).map((key) => (key.startsWith(CACHE_PREFIX) ? migrate(key) : caches.delete(key)))))
       .then(() => self.clients.claim())
       .then(() => {
         // Not awaited: requests wait for activation to finish.
@@ -384,7 +384,8 @@ on("activate", (event) => {
 // -----------------------------------------------------------------------------
 const SYNC_TAG = `${CACHE_PREFIX}flush`;
 const PERIODIC_TAG = `${CACHE_PREFIX}flush-periodic`;
-const DB_NAME = `${CACHE_PREFIX}offline`;
+const DB_NAME = `${INSTANCE_KEY}_pos_db`;
+const LEGACY_DB_NAME = `${CACHE_PREFIX}offline`;
 const FLUSH_LOCK = `${CACHE_PREFIX}sync-flush`;
 const KV_STORE = `${INSTANCE_KEY}:kv`;
 const QUEUE_STORE = `${INSTANCE_KEY}:sync_queue`;
@@ -414,10 +415,9 @@ function askPage(page) {
   });
 }
 
-/** Opens the existing database. Never creates or upgrades it. */
-function openQueueDb() {
+function openNamedDb(name) {
   return new Promise((resolve) => {
-    const request = indexedDB.open(DB_NAME);
+    const request = indexedDB.open(name);
     request.onupgradeneeded = () => request.transaction.abort();
     request.onerror = () => resolve(null);
     request.onsuccess = () => {
@@ -431,6 +431,11 @@ function openQueueDb() {
       }
     };
   });
+}
+
+/** Opens the existing database. Never creates or upgrades it. */
+async function openQueueDb() {
+  return (await openNamedDb(DB_NAME)) || (await openNamedDb(LEGACY_DB_NAME));
 }
 
 const idbResult = (request) =>
@@ -514,7 +519,9 @@ async function sendFromWorker() {
     const waiting = queue.filter((item) => item.status !== "synced").sort((a, b) => a.seq - b.seq);
     for (const item of waiting) {
       const allowed = item.actor_id === session.user.id || session.user.role === "admin";
-      if (!allowed || (item.status !== "pending" && item.status !== "syncing")) return true;
+      if (!allowed) return true;
+      if (item.status === "failed" || item.status === "conflict") continue;
+      if (item.status !== "pending" && item.status !== "syncing") return true;
       const [name, args] = syncRequest(item, ids);
       const sent = { ...item, attempts: (item.attempts || 0) + 1 };
       let body = null;

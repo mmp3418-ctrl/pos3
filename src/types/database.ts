@@ -650,6 +650,14 @@ export type Database = {
         Args: { p_payload: Json };
         Returns: Json;
       };
+      upsert_store_settings: {
+        Args: { p_payload?: Json; p_settings?: Json; p_values?: Json };
+        Returns: Json;
+      };
+      save_store_settings: {
+        Args: { p_payload?: Json; p_settings?: Json; p_values?: Json };
+        Returns: Json;
+      };
       end_pos_session: {
         Args: Record<PropertyKey, never>;
         Returns: undefined;

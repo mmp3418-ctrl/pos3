@@ -32,12 +32,13 @@ import {
 } from "@/lib/settings/local-store";
 import { guardSettingsPatch, nextSettingsTime, reconcileSettings, sameSetting, settingsTime } from "@/lib/settings/reconcile";
 import { writeRemoteSettings, type SettingsRemote, type SettingsWriteResult, type WriteOutcome } from "@/lib/settings/remote-write";
+import { syncStoreSettings } from "@/lib/settings/store-settings-rpc";
 import { describeSettingsError } from "@/lib/settings/write-errors";
+import { markExtraOutbox, putExtraOutbox } from "@/lib/offline/outbox-extra";
 import { markLocalSetupFlag } from "@/lib/setup/state";
 import { createClient, createSyncClient } from "@/lib/supabase/client";
 import { emitSyncEvent } from "@/lib/sync/bus";
 import { uploadStoreLogo } from "@/lib/uploads/upload-logo";
-import type { Json } from "@/types/database";
 
 export const DUAL_WRITE_SUCCESS = "تم الحفظ في الجهاز وقاعدة البيانات بنجاح";
 export const DUAL_WRITE_RETRY_MS = 30_000;
@@ -182,20 +183,19 @@ const remoteSettings: SettingsRemote = {
   async sync(payload) {
     let timedOut = false;
     const call = async (): Promise<WriteOutcome> => {
-      const signal = deadline();
-      const response = await createClient()
-        .rpc("upsert_store_settings_sync", { p_payload: payload as Json })
-        .abortSignal(signal);
+      let signal = deadline();
+      const outcome = await syncStoreSettings(createSyncClient(), payload, () => {
+        signal = deadline();
+        return signal;
+      });
       timedOut = signal.aborted;
-      if (response.error) {
-        return failure(response);
+      if (!outcome.ok) {
+        return {
+          ...outcome,
+          error: outcome.error || envelopeError(payload),
+        };
       }
-      const data = response.data;
-      const body = asRecord(Array.isArray(data) ? data[0] : data);
-      if (data === false || body?.ok === false || body?.success === false || (body?.error && body.ok !== true)) {
-        return { ok: false, error: envelopeError(body ?? data) };
-      }
-      return { ok: true };
+      return outcome;
     };
     // Sending the same values again is safe.
     let outcome = await call();
@@ -392,6 +392,25 @@ export function saveStoreAndAdminDualWrite({
     };
 
     const [local] = await Promise.allSettled([writeLocal()]);
+    const outboxId = `settings:${record.sync?.idempotency_key ?? record.updated_at}`;
+    await putExtraOutbox({
+      id: outboxId,
+      entity: "store_settings",
+      op: "settings_upsert",
+      payload: { ...pending },
+      idempotency_key: record.sync?.idempotency_key ?? outboxId,
+    });
+    if (!isOnline()) {
+      const dbError = "الجهاز غير متصل. الإعدادات محفوظة محليًا وستُرسل عند عودة الاتصال.";
+      await markExtraOutbox(outboxId, "pending", dbError);
+      await settle(record, dbError);
+      if (patch.setup_completed === true && local.status === "fulfilled") {
+        markLocalSetupFlag(true);
+      }
+      return local.status === "fulfilled"
+        ? { status: "local_only", dbError, adminPending: pendingAdmin !== null }
+        : { status: "failed", error: `تعذر الحفظ في الجهاز (${errorText(local.reason)}).`, adminPending: pendingAdmin !== null };
+    }
     if (adminUser) {
       await ensureOnline();
     }
@@ -412,10 +431,12 @@ export function saveStoreAndAdminDualWrite({
     }
 
     if (dbError === null) {
+      await markExtraOutbox(outboxId, "synced");
       return local.status === "fulfilled"
         ? { status: "both" }
         : { status: "db_only", localError: errorText(local.reason) };
     }
+    await markExtraOutbox(outboxId, "pending", dbError);
     return local.status === "fulfilled"
       ? { status: "local_only", dbError, adminPending }
       : {

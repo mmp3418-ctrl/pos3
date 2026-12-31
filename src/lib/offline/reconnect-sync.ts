@@ -16,6 +16,8 @@ import {
 } from "@/lib/pos/offline-queue";
 import { isBrowserOffline, pingSupabaseReachability } from "@/lib/offline/connectivity";
 import { flushQueue, sendStandalone } from "@/lib/offline/engine";
+import { flushUserOutbox } from "@/lib/offline/user-local";
+import { syncPinnedItems } from "@/lib/pos/pinned-sync";
 import { pullAllTables } from "@/lib/offline/mirror";
 import { countQueue, isUnsynced } from "@/lib/offline/queue";
 import { readQueue } from "@/lib/offline/store";
@@ -182,6 +184,8 @@ export async function flushEverything(options?: { force?: boolean }): Promise<bo
   await Promise.all([
     flushPendingSettings({ auto: !options?.force }).catch((error: unknown) => console.warn("settings sync failed", error)),
     flushPendingOperations(options),
+    flushUserOutbox(createClient()).catch((error: unknown) => console.warn("user sync failed", error)),
+    syncPinnedItems().catch((error: unknown) => console.warn("pinned sync failed", error)),
   ]);
   const user = readPosSession()?.user;
   const waiting = (await readQueue()).filter((item) => (item.status === "pending" || item.status === "syncing") && (user?.role === "admin" || item.actor_id === user?.id));

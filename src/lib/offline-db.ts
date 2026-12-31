@@ -1,9 +1,12 @@
-import { instanceScoped } from "@/lib/instance";
+import { instanceKey, instanceScoped } from "@/lib/instance";
 import { clearReplicas } from "@/lib/offline/durable/replicas";
 import { MIRRORED_TABLES } from "@/lib/offline/tables";
 
-const DB_NAME = instanceScoped("manzuma-offline");
-const DB_VERSION = 5;
+/** Primary local database for this instance. Older copies used `<key>:manzuma-offline`. */
+export const POS_DB_NAME = `${instanceKey}_pos_db`;
+export const LEGACY_OFFLINE_DB_NAME = instanceScoped("manzuma-offline");
+const DB_NAME = POS_DB_NAME;
+const DB_VERSION = 1;
 // Some browsers never answer an open request; callers must not wait forever.
 const OPEN_TIMEOUT_MS = 8000;
 export const LOCAL_SETTINGS_ID = "default";
@@ -17,6 +20,9 @@ export const OFFLINE_STORES = {
   heldCarts: "held_carts",
   offlineSalesQueue: "offline_sales_queue",
   syncQueue: "sync_queue",
+  syncOutbox: "sync_outbox",
+  syncMeta: "sync_meta",
+  pinnedItems: "pinned_pos_items",
 } as const;
 
 export type OfflineHeldCartRecord = {
@@ -110,22 +116,22 @@ export function localTx(db: IDBDatabase, names: string | readonly string[], mode
 
 let connection: Promise<IDBDatabase> | null = null;
 
-function connect(version: number | null = DB_VERSION): Promise<IDBDatabase> {
+function openNamed(name: string, version: number | null): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = version === null ? window.indexedDB.open(DB_NAME) : window.indexedDB.open(DB_NAME, version);
+    const request = version === null ? window.indexedDB.open(name) : window.indexedDB.open(name, version);
     let abandoned = false;
     const timer = setTimeout(() => {
       abandoned = true;
       reject(new Error("تعذر فتح التخزين المحلي."));
     }, OPEN_TIMEOUT_MS);
-    request.onupgradeneeded = (event) => {
-      const db = request.result;
-      // Earlier versions kept a reduced catalog here; the next pull refills it.
-      if (event.oldVersion > 0 && event.oldVersion < 3 && db.objectStoreNames.contains(OFFLINE_STORES.products)) {
-        request.transaction?.objectStore(OFFLINE_STORES.products).clear();
+    request.onupgradeneeded = () => {
+      if (name !== DB_NAME) {
+        request.transaction?.abort();
+        return;
       }
-      for (const name of ALL_STORES) {
-        ensureStore(db, request.transaction, name);
+      const db = request.result;
+      for (const store of ALL_STORES) {
+        ensureStore(db, request.transaction, store);
       }
     };
     request.onsuccess = () => {
@@ -135,25 +141,101 @@ function connect(version: number | null = DB_VERSION): Promise<IDBDatabase> {
         db.close();
         return;
       }
-      const forget = () => {
-        connection = null;
-      };
-      db.onversionchange = () => {
-        db.close();
-        forget();
-      };
-      db.onclose = forget;
+      if (name === DB_NAME) {
+        const forget = () => {
+          connection = null;
+        };
+        db.onversionchange = () => {
+          db.close();
+          forget();
+        };
+        db.onclose = forget;
+      }
       resolve(db);
     };
     request.onerror = () => {
       clearTimeout(timer);
       // A newer release already upgraded this database; its queue stays readable.
       if (version !== null && request.error?.name === "VersionError") {
-        connect(null).then(resolve, reject);
+        openNamed(name, null).then(resolve, reject);
         return;
       }
       reject(request.error ?? new Error("تعذر فتح التخزين المحلي."));
     };
+  });
+}
+
+function requestResult<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function copyDatabase(from: IDBDatabase, to: IDBDatabase): Promise<void> {
+  const names = Array.from(from.objectStoreNames).filter((name) => to.objectStoreNames.contains(name));
+  if (names.length === 0) {
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const read = from.transaction(names, "readonly");
+    const write = to.transaction(names, "readwrite");
+    for (const name of names) {
+      const source = read.objectStore(name);
+      const target = write.objectStore(name);
+      const cursor = source.openCursor();
+      cursor.onsuccess = () => {
+        const at = cursor.result;
+        if (!at) {
+          return;
+        }
+        if (source.keyPath === null) {
+          target.put(at.value, at.key);
+        } else {
+          target.put(at.value);
+        }
+        at.continue();
+      };
+    }
+    write.oncomplete = () => resolve();
+    write.onerror = () => reject(write.error);
+    write.onabort = () => reject(write.error ?? new Error("legacy copy aborted"));
+    read.onerror = () => reject(read.error);
+  });
+}
+
+async function migrateLegacyDatabase(target: IDBDatabase): Promise<void> {
+  try {
+    const listed = (await window.indexedDB.databases?.()) ?? [];
+    const hasLegacy = listed.some((entry) => entry.name === LEGACY_OFFLINE_DB_NAME);
+    if (!hasLegacy && listed.length > 0) {
+      return;
+    }
+    const probe = target.transaction(physicalStore(OFFLINE_STORES.syncMeta), "readonly");
+    const migrated = await requestResult(probe.objectStore(physicalStore(OFFLINE_STORES.syncMeta)).get("migrated"));
+    if (migrated) {
+      return;
+    }
+    const source = await openNamed(LEGACY_OFFLINE_DB_NAME, null).catch(() => null);
+    if (source) {
+      await copyDatabase(source, target);
+      source.close();
+    }
+    const mark = target.transaction(physicalStore(OFFLINE_STORES.syncMeta), "readwrite");
+    mark.objectStore(physicalStore(OFFLINE_STORES.syncMeta)).put({ id: "migrated", at: new Date().toISOString() });
+    await new Promise<void>((resolve, reject) => {
+      mark.oncomplete = () => resolve();
+      mark.onerror = () => reject(mark.error);
+    });
+  } catch (error) {
+    console.warn("legacy offline database not copied", error);
+  }
+}
+
+function connect(version: number | null = DB_VERSION): Promise<IDBDatabase> {
+  return openNamed(DB_NAME, version).then(async (db) => {
+    await migrateLegacyDatabase(db);
+    return db;
   });
 }
 
@@ -292,11 +374,11 @@ export async function deleteScopedOfflineDatabases(): Promise<void> {
     connection = null;
   }
 
-  const names = new Set<string>([DB_NAME]);
+  const names = new Set<string>([DB_NAME, LEGACY_OFFLINE_DB_NAME]);
   try {
     const listed = (await window.indexedDB.databases?.()) ?? [];
     for (const entry of listed) {
-      if (entry.name && (entry.name === DB_NAME || STALE_OFFLINE_DB.test(entry.name))) {
+      if (entry.name && (entry.name === DB_NAME || entry.name === LEGACY_OFFLINE_DB_NAME || STALE_OFFLINE_DB.test(entry.name))) {
         names.add(entry.name);
       }
     }

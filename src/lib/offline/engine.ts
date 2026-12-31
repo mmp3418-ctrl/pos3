@@ -1,6 +1,6 @@
 import { readPosSession } from "@/lib/auth/pos-session";
 import { instanceScoped } from "@/lib/instance";
-import { isBrowserOffline, pingSupabaseReachability, subscribeConnectivity } from "@/lib/offline/connectivity";
+import { isBrowserOffline, pingSupabaseReachability } from "@/lib/offline/connectivity";
 import { scheduleBackgroundSync } from "@/lib/offline/durable/background-sync";
 import { newId } from "@/lib/offline/durable/id";
 import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
@@ -17,7 +17,6 @@ import { createSyncClient } from "@/lib/supabase/client";
 import { emitSyncEvent } from "@/lib/sync/bus";
 import { domainsForMutation } from "@/lib/sync/domains";
 
-const WAIT_MS = 5000;
 const NO_LOCAL_COPY = "بيانات المتجر غير محفوظة على هذا الجهاز بعد. اتصل بالإنترنت مرة واحدة لتحميلها.";
 const KEEP_SYNCED = 30;
 const KEEP_IDS = 1000;
@@ -267,18 +266,6 @@ export function flushQueue(options?: { force?: boolean }): Promise<void> {
   return flushing;
 }
 
-function wentOffline(): Promise<void> {
-  return new Promise((resolve) => {
-    const stop = subscribeConnectivity(() => {
-      if (isBrowserOffline()) {
-        stop();
-        resolve();
-      }
-    });
-    setTimeout(stop, WAIT_MS);
-  });
-}
-
 export type Submitted = { error: string | null; item: SyncItem | null };
 
 type Build = (id: string, at: string, state: LocalState) => Operation;
@@ -412,26 +399,9 @@ export async function submitOperation(build: Build, options?: { id?: string; sta
   }
   void requestPersistentStorage();
 
+  // Local commit already succeeded. Sync continues in the background so checkout, shifts, and forms stay usable offline.
   if (!isBrowserOffline()) {
-    await Promise.race([flushQueue({ force: true }), wait(WAIT_MS), wentOffline()]);
-    const settled = await mutateState((state) => {
-      const current = state.queue.find((i) => i.id === id) ?? item;
-      const group = withDependents(state.queue, id);
-      // Rejected on its first send while the caller waits; the form keeps the input.
-      if (fresh && isFailed(current) && !current.uncertain && !current.retry_count && group.length === 1) {
-        drop(state, group);
-        return { current, dropped: true };
-      }
-      return { current, dropped: false };
-    }).catch((error: unknown) => {
-      console.warn("reading the saved operation failed", error);
-      return { current: item, dropped: false };
-    });
-    if (settled.dropped) {
-      invalidateMirror(touchedTables([item]));
-      return { error: settled.current.error ?? "رفضت قاعدة البيانات هذه العملية.", item: null };
-    }
-    item = settled.current;
+    void flushQueue({ force: true });
   }
   if (isUnsynced(item)) {
     void scheduleBackgroundSync();
@@ -443,6 +413,19 @@ export async function submitOperation(build: Build, options?: { id?: string; sta
 export async function retryOperation(id: string): Promise<void> {
   await mutateState((state) => {
     state.queue = state.queue.map((i) => (i.id === id && isFailed(i) ? { ...i, status: "pending", error: null, uncertain: false, next_retry_at: null } : i));
+  });
+  if (isBrowserOffline()) {
+    await pingSupabaseReachability();
+  }
+  await flushQueue({ force: true });
+}
+
+/** Retries every failed row without dropping the rest of the queue. */
+export async function retryFailedOperations(): Promise<void> {
+  await mutateState((state) => {
+    state.queue = state.queue.map((item) =>
+      isFailed(item) ? { ...item, status: "pending", error: null, uncertain: false, next_retry_at: null } : item,
+    );
   });
   if (isBrowserOffline()) {
     await pingSupabaseReachability();

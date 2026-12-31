@@ -8,6 +8,7 @@ import { StoragePersistence } from "@/components/offline/StoragePersistence";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { formatDateTime } from "@/lib/format";
+import type { OfflineFirstReport } from "@/lib/offline/verify-contract";
 import type { SyncItem } from "@/lib/offline/operations";
 import { isFailed, withDependents } from "@/lib/offline/queue";
 import { cn } from "@/lib/utils";
@@ -94,8 +95,56 @@ function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) 
   );
 }
 
+function layerLabel(active: boolean): string {
+  return active ? "مفعّلة" : "غير متاحة";
+}
+
+function Diagnostics({ report }: { report: OfflineFirstReport | null }) {
+  if (!report) {
+    return <p className="text-muted">جارٍ فحص طبقات التخزين المحلي...</p>;
+  }
+  const layers = [
+    ["IndexedDB", report.layers.indexedDb],
+    ["localStorage", report.layers.localStorage],
+    ["sessionStorage", report.layers.sessionStorage],
+    ["عامل الخدمة / Cache", report.layers.serviceWorker && report.layers.cacheStorage],
+    ["OPFS", report.layers.opfs],
+    ["SQLite لسطح المكتب", report.layers.desktop.sqlite],
+  ] as const;
+  return (
+    <div className="space-y-3 rounded-2xl border border-border bg-surface-subtle p-4">
+      <p className="font-medium text-foreground">تشخيص العمل دون اتصال</p>
+      <p className="tabular-nums text-muted">
+        النسخة: {report.instanceId} · القاعدة: {report.dbName}
+      </p>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {layers.map(([name, active]) => (
+          <li key={name} className="flex items-center justify-between gap-3 text-sm">
+            <span className="text-foreground">{name}</span>
+            <span className={active ? "font-medium text-foreground" : "text-muted"}>{layerLabel(active)}</span>
+          </li>
+        ))}
+      </ul>
+      {report.layers.desktop.skipped ? <p className="text-sm text-muted">{report.layers.desktop.skipped}</p> : null}
+      <p className="tabular-nums text-foreground">
+        بالانتظار: {report.pending} · فشلت: {report.failed}
+        {report.lastSyncedAt ? ` · آخر مزامنة: ${report.lastSyncedAt}` : " · لم تُسجَّل مزامنة بعد"}
+      </p>
+      {report.failures.length > 0 ? (
+        <ul className="space-y-1 text-sm text-danger">
+          {report.failures.map((failure) => (
+            <li key={failure}>{failure}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-foreground">عقد العمل المحلي مكتمل لهذه النسخة.</p>
+      )}
+    </div>
+  );
+}
+
 export function SyncStatusBar({ compact = false }: { compact?: boolean }) {
-  const { online, pending, failed, items, legacySales, settingsPending, syncing, message, syncNow } = useOfflineSync();
+  const { online, pending, failed, items, legacySales, settingsPending, syncing, message, syncNow, retryFailed, contract } = useOfflineSync();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
 
@@ -118,12 +167,11 @@ export function SyncStatusBar({ compact = false }: { compact?: boolean }) {
         title={label}
         className={cn(
           "btn-ghost min-w-0 gap-2 tabular-nums",
-          failed > 0 ? "text-danger" : !online ? "text-warning" : total > 0 ? "text-zinc-900" : "text-zinc-600",
+          failed > 0 ? "text-danger" : !online ? "text-warning" : total > 0 ? "text-foreground" : "text-muted",
         )}
       >
         <Icon icon={icon} size="sm" />
-        <span role="status" className={cn(compact && "max-w-48 truncate max-md:hidden")}>{label}</span>
-        {compact && total > 0 ? <span aria-hidden="true" className="md:hidden">{total}</span> : null}
+        <span role="status" className={cn("font-medium", compact && "max-w-48 truncate")}>{label}</span>
       </button>
       {compact ? null : (
         <button type="button" disabled={syncing} onClick={() => void syncNow()} className="btn-ghost">
@@ -138,14 +186,20 @@ export function SyncStatusBar({ compact = false }: { compact?: boolean }) {
             <Dialog title="حالة المزامنة" open onClose={close}>
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="tabular-nums text-zinc-900">
+                  <p className="tabular-nums text-foreground">
                     {online ? "متصل" : "غير متصل"} · بالانتظار: {pending} · فشلت: {failed}
                   </p>
-                  <button type="button" className="btn-primary" disabled={syncing} onClick={() => void syncNow()}>
-                    <Icon icon={RefreshCw} className={syncing ? "animate-spin motion-reduce:animate-none" : undefined} />
-                    {syncing ? "جارٍ المزامنة..." : "مزامنة الآن"}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="btn-secondary" disabled={syncing || failed === 0} onClick={() => void retryFailed()}>
+                      إعادة محاولة الفاشل
+                    </button>
+                    <button type="button" className="btn-primary" disabled={syncing} onClick={() => void syncNow()}>
+                      <Icon icon={RefreshCw} className={syncing ? "animate-spin motion-reduce:animate-none" : undefined} />
+                      {syncing ? "جارٍ المزامنة..." : "مزامنة الآن"}
+                    </button>
+                  </div>
                 </div>
+                <Diagnostics report={contract} />
                 <StoragePersistence />
                 {message ? <p role="status" className="text-zinc-900">{message}</p> : null}
                 {legacySales > 0 ? (

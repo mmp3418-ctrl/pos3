@@ -1,5 +1,7 @@
 import { idbGet, idbSet } from "@/lib/cache/idb";
 import { instanceScoped } from "@/lib/instance";
+import { OFFLINE_STORES, beginTx, canUseIdb } from "@/lib/offline-db";
+import { putExtraOutbox } from "@/lib/offline/outbox-extra";
 
 /** References only: price and stock always come from the live catalog. */
 export type PinnedRef = {
@@ -94,9 +96,36 @@ function persist(state: PinnedState): boolean {
     return false;
   }
   void idbSet(IDB_KEY, next);
+  void persistPinnedStore(next);
   void navigator.storage?.persist?.();
   window.dispatchEvent(new Event(PINNED_EVENT));
   return true;
+}
+
+async function persistPinnedStore(state: PinnedState): Promise<void> {
+  if (!canUseIdb()) {
+    return;
+  }
+  try {
+    const tx = await beginTx(OFFLINE_STORES.pinnedItems, "readwrite");
+    const store = tx.objectStore(OFFLINE_STORES.pinnedItems);
+    store.clear();
+    for (const item of state.items) {
+      store.put({ id: item.product_id, ...item, updated_at: state.updated_at, pending: state.pending });
+    }
+    await tx.done;
+    if (state.pending) {
+      await putExtraOutbox({
+        id: "pinned_pos_items",
+        entity: "pinned_pos_items",
+        op: "pinned_upsert",
+        payload: { items: state.items, updated_at: state.updated_at },
+        idempotency_key: `pinned:${state.updated_at}`,
+      });
+    }
+  } catch (error) {
+    console.warn("pinned items store write failed", error);
+  }
 }
 
 export function savePinnedState(state: PinnedState, pending = true): boolean {
