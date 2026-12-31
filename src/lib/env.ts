@@ -7,6 +7,7 @@ type EnvSource = Record<string, string | undefined>;
 
 const URL_VAR = "NEXT_PUBLIC_SUPABASE_URL";
 const KEY_VAR = "NEXT_PUBLIC_SUPABASE_ANON_KEY";
+const PUBLISHABLE_VAR = "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY";
 export const INSTANCE_VAR = "NEXT_PUBLIC_INSTANCE_ID";
 
 /** Hosting dashboards keep quotes that .env files would strip. */
@@ -20,7 +21,7 @@ function cleanUrl(value: string | undefined): string {
   return clean(value).replace(/\/+$/, "");
 }
 
-/** Any other format, including sb_publishable_ and legacy anon keys, is left to Supabase to judge. */
+/** Any other format, including keys that start with sb_publishable_ and legacy anon keys, is left to Supabase to judge. */
 function isSecretKey(key: string): boolean {
   if (key.startsWith("sb_secret_")) {
     return true;
@@ -37,20 +38,33 @@ function isSecretKey(key: string): boolean {
   }
 }
 
-/** Runs in next.config.ts. Only these variables configure the connection. */
+function firstSet(env: EnvSource, names: readonly string[]): { name: string; value: string } | null {
+  for (const name of names) {
+    const value = name === URL_VAR ? cleanUrl(env[name]) : clean(env[name]);
+    if (value) {
+      return { name, value };
+    }
+  }
+  return null;
+}
+
+/** Runs in next.config.ts. Only public env keys configure the connection. */
 export function resolveSupabaseEnv(env: EnvSource): {
   vars: { NEXT_PUBLIC_SUPABASE_URL: string; NEXT_PUBLIC_SUPABASE_ANON_KEY: string };
   missing: string[];
 } {
-  const url = cleanUrl(env[URL_VAR]);
-  const key = clean(env[KEY_VAR]);
-  if (key && isSecretKey(key)) {
+  const url = firstSet(env, [URL_VAR]);
+  const key = firstSet(env, [KEY_VAR, PUBLISHABLE_VAR]);
+  if (key && isSecretKey(key.value)) {
     throw new Error(
-      `${KEY_VAR} holds a secret Supabase key, which must not reach the browser. Use the publishable or anon key.`,
+      `${key.name} holds a secret Supabase key, which must not reach the browser. Use the publishable or anon key.`,
     );
   }
   return {
-    vars: { NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: key },
+    vars: {
+      NEXT_PUBLIC_SUPABASE_URL: url?.value ?? "",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: key?.value ?? "",
+    },
     missing: [...(url ? [] : [URL_VAR]), ...(key ? [] : [KEY_VAR])],
   };
 }
@@ -59,9 +73,19 @@ export function hasInstanceId(env: EnvSource): boolean {
   return clean(env[INSTANCE_VAR]) !== "";
 }
 
+function publicEnvFromProcess(): EnvSource {
+  return {
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_INSTANCE_ID: process.env.NEXT_PUBLIC_INSTANCE_ID,
+  };
+}
+
 export function getSupabasePublicConfig(): SupabasePublicConfig | null {
-  const url = cleanUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
-  const anonKey = clean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const resolved = resolveSupabaseEnv(publicEnvFromProcess());
+  const url = resolved.vars.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = resolved.vars.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !anonKey) {
     return null;
@@ -75,7 +99,7 @@ export function requireSupabasePublicConfig(): SupabasePublicConfig {
 
   if (!config) {
     throw new Error(
-      "Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY. Copy .env.example to .env.local and add your project values.",
+      "Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY. Copy .env.example to .env.local and add your project values.",
     );
   }
 

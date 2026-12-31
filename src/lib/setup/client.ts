@@ -1,3 +1,4 @@
+import { ENABLE_DESTRUCTIVE_ADMIN } from "@/config/productionFlags";
 import { signOut } from "@/lib/auth/pos-auth";
 import { readPosSession } from "@/lib/auth/pos-session";
 import { clearSessionCache, wipeSessionCache } from "@/lib/cache/session-cache";
@@ -78,6 +79,9 @@ export async function requestSystemReset(
 ): Promise<ResetResponse> {
   if (!isResetConfirmed(confirmation)) {
     return { ok: false, error: `اكتب «${RESET_CONFIRMATION}» للتأكيد.` };
+  }
+  if (!ENABLE_DESTRUCTIVE_ADMIN) {
+    return { ok: false, error: "تصفير المنظومة غير متاح في هذا النشر." };
   }
   if (readPosSession()?.user.role !== "admin") {
     return { ok: false, error: "هذه العملية متاحة للمدير فقط." };

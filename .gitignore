@@ -36,6 +36,11 @@ yarn-error.log*
 .env*.local
 !.env.example
 
+# local demo caches and leftover CLI state
+.demo-cache/
+**/demo-cache/
+supabase/.temp/
+
 # vercel
 .vercel
 

@@ -1,3 +1,4 @@
+import { isCloudSyncEnabled } from "@/config/productionFlags";
 import { POS_SESSION_HEADER } from "@/lib/auth/pos-user";
 import { getSupabasePublicConfig } from "@/lib/env";
 import { instanceScoped, isInstanceWorker } from "@/lib/instance";
@@ -35,6 +36,9 @@ async function configure(): Promise<void> {
 
 /** Asks the browser to wake the service worker once the connection returns. */
 export async function scheduleBackgroundSync(): Promise<void> {
+  if (!isCloudSyncEnabled()) {
+    return;
+  }
   try {
     const found = await registration();
     if (!found?.sync) {
@@ -49,7 +53,7 @@ export async function scheduleBackgroundSync(): Promise<void> {
 
 /** Granted only to installed apps in some browsers. */
 export async function schedulePeriodicSync(): Promise<void> {
-  if (periodicTried) {
+  if (!isCloudSyncEnabled() || periodicTried) {
     return;
   }
   try {

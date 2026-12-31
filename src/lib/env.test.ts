@@ -16,10 +16,15 @@ test("primary variables accept publishable and legacy anon keys", () => {
   }
 });
 
-test("only the named variables are read", () => {
-  const others = { SUPABASE_URL: URL_B, SUPABASE_ANON_KEY: "other", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "other" };
+test("only the named public variables are read", () => {
+  const others = { SUPABASE_URL: URL_B, SUPABASE_ANON_KEY: "other" };
   assert.deepEqual(resolveSupabaseEnv({ ...pair(URL_A, KEY), ...others }).vars, pair(URL_A, KEY));
   assert.deepEqual(resolveSupabaseEnv(others).vars, pair("", ""));
+  assert.deepEqual(
+    resolveSupabaseEnv({ NEXT_PUBLIC_SUPABASE_URL: URL_A, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: KEY }).vars,
+    pair(URL_A, KEY),
+  );
+  assert.deepEqual(resolveSupabaseEnv({ ...pair(URL_A, "  "), NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: KEY }).vars, pair(URL_A, KEY));
   assert.deepEqual(resolveSupabaseEnv({ ...pair(URL_A, "  "), ...others }).missing, ["NEXT_PUBLIC_SUPABASE_ANON_KEY"]);
   assert.ok(hasInstanceId({ NEXT_PUBLIC_INSTANCE_ID: "shop" }));
   assert.ok(!hasInstanceId({ NEXT_PUBLIC_INSTANCE_ID: " " }));
@@ -49,13 +54,17 @@ test("secret keys are refused without echoing them", () => {
 test("runtime lookup returns the config only when both values exist", (t) => {
   const saved = { ...process.env };
   t.after(() => {
-    for (const name of Object.keys(pair("", ""))) {
+    for (const name of [...Object.keys(pair("", "")), "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]) {
       if (saved[name] === undefined) delete process.env[name];
       else process.env[name] = saved[name];
     }
   });
   Object.assign(process.env, pair(URL_A, KEY));
+  delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   assert.deepEqual(getSupabasePublicConfig(), { url: URL_A, anonKey: KEY });
   Object.assign(process.env, pair(URL_A, ""));
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = KEY;
+  assert.deepEqual(getSupabasePublicConfig(), { url: URL_A, anonKey: KEY });
+  delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   assert.equal(getSupabasePublicConfig(), null);
 });

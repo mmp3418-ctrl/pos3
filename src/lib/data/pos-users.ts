@@ -13,6 +13,7 @@ import {
   type PosUser,
 } from "@/lib/auth/pos-user";
 import { describeAuthError, envelopeToken, envelopeUser, readAuthEnvelope, type Envelope } from "@/lib/auth/rpc-envelope";
+import { ALLOW_USER_MANAGEMENT } from "@/config/productionFlags";
 import type { AppDb } from "@/lib/data/db";
 import type { Database, UserRole } from "@/types/database";
 
@@ -128,6 +129,9 @@ export async function createPosUser(
     permissions: PosPermissions | null;
   },
 ): Promise<{ ok: true; id: string } | Failure> {
+  if (!ALLOW_USER_MANAGEMENT) {
+    return { ok: false, error: "إدارة المستخدمين غير متاحة في هذا النشر." };
+  }
   const invalid =
     validateFullName(input.fullName) ?? validateUsername(input.username) ?? validatePassword(input.password);
   if (invalid) {
@@ -163,6 +167,9 @@ export async function updatePosUser(
     newPassword?: string;
   },
 ): Promise<{ ok: true } | Failure> {
+  if (!ALLOW_USER_MANAGEMENT) {
+    return { ok: false, error: "إدارة المستخدمين غير متاحة في هذا النشر." };
+  }
   if (input.userId === input.actorId) {
     if (input.isActive === false) {
       return { ok: false, error: "لا يمكن تعطيل حسابك الحالي." };

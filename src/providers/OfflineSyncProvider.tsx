@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 
+import { isCloudSyncEnabled } from "@/config/productionFlags";
 import { readPosSession } from "@/lib/auth/pos-session";
 import {
   CONNECTIVITY_EVENT,
@@ -84,13 +85,14 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const syncNow = useCallback(async () => {
-    if (profile.id) {
-      await runReconnectSync({ userId: profile.id, role: profile.role });
+    if (!isCloudSyncEnabled() || !profile.id) {
+      return;
     }
+    await runReconnectSync({ userId: profile.id, role: profile.role });
   }, [profile.id, profile.role]);
 
   useEffect(() => {
-    if (!profile.id) {
+    if (!profile.id || !isCloudSyncEnabled()) {
       return;
     }
     let wasOffline = isBrowserOffline();

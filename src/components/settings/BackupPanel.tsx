@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 
+import { ALLOW_REPORTS_EXPORT } from "@/config/productionFlags";
 import { SettingsFeedback, SettingsField, SettingsSection } from "@/components/settings/SettingsSection";
 import { Icon } from "@/components/ui/Icon";
 import { BACKUP_TABLES, buildCsvBackup, buildJsonBackup, type BackupTable } from "@/lib/data/backup";
@@ -18,7 +19,7 @@ export function BackupPanel() {
   const [feedback, setFeedback] = useState<{ error?: string; success?: string }>({});
 
   async function run(kind: "json" | "csv") {
-    if (pending) {
+    if (pending || !ALLOW_REPORTS_EXPORT) {
       return;
     }
     setPending(kind);
@@ -65,7 +66,7 @@ export function BackupPanel() {
             <p className="font-medium">نسخة JSON</p>
             <p className="text-muted">ملف واحد يضم كل البيانات المتاحة.</p>
           </div>
-          <button type="button" disabled={pending !== null} onClick={() => void run("json")} className="btn-secondary">
+          <button type="button" disabled={pending !== null || !ALLOW_REPORTS_EXPORT} onClick={() => void run("json")} className="btn-secondary">
             <Icon icon={Download} />
             {pending === "json" ? "جارٍ التصدير..." : "تنزيل JSON"}
           </button>
@@ -84,7 +85,7 @@ export function BackupPanel() {
               ))}
             </select>
           </SettingsField>
-          <button type="button" disabled={pending !== null} onClick={() => void run("csv")} className="btn-secondary">
+          <button type="button" disabled={pending !== null || !ALLOW_REPORTS_EXPORT} onClick={() => void run("csv")} className="btn-secondary">
             <Icon icon={Download} />
             {pending === "csv" ? "جارٍ التصدير..." : "تنزيل CSV"}
           </button>

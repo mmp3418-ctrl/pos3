@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 
+import { ALLOW_PRODUCT_DELETE } from "@/config/productionFlags";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import {
@@ -106,6 +107,9 @@ export function CategoriesModal({
   }
 
   async function handleDelete(categoryId: string) {
+    if (!ALLOW_PRODUCT_DELETE) {
+      return;
+    }
     if (pending) {
       return;
     }
@@ -219,15 +223,17 @@ export function CategoriesModal({
                         >
                           <Icon icon={Pencil} size="sm" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(category.id)}
-                          aria-label={`حذف ${category.name}`}
-                          title="حذف"
-                          className="btn-icon"
-                        >
-                          <Icon icon={Trash2} size="sm" />
-                        </button>
+                        {ALLOW_PRODUCT_DELETE ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(category.id)}
+                            aria-label={`حذف ${category.name}`}
+                            title="حذف"
+                            className="btn-icon"
+                          >
+                            <Icon icon={Trash2} size="sm" />
+                          </button>
+                        ) : null}
                       </>
                     )}
                   </div>

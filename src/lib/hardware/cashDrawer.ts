@@ -1,3 +1,4 @@
+import { ENABLE_REAL_PRINTING } from "@/config/productionFlags";
 import { escPosDrawerKick } from "@/lib/hardware/escpos";
 import { sendBytesToRole } from "@/lib/hardware/pairing";
 import { sendRawToThermal } from "@/lib/hardware/printerManager";
@@ -5,6 +6,10 @@ import { appendHardwareLog, loadHardwareRegistry } from "@/lib/hardware/storage"
 import type { HardwareActionResult } from "@/lib/hardware/types";
 
 export async function openCashDrawer(): Promise<HardwareActionResult> {
+  if (!ENABLE_REAL_PRINTING) {
+    appendHardwareLog("فتح الدرج الحقيقي معطّل في هذا النشر.");
+    return { ok: true, usedFallback: true, message: "تم تسجيل فتح الدرج دون إرسال أمر للجهاز." };
+  }
   const registry = loadHardwareRegistry();
   const drawer = registry.cash_drawer;
   const printer = registry.thermal_80mm;

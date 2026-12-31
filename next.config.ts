@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
 export default function config(phase: string): NextConfig {
   if (supabaseEnv.missing.length > 0 && (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_DEVELOPMENT_SERVER)) {
     console.warn(
-      `Missing ${supabaseEnv.missing.join(" and ")}. Sign-in stays disabled until these are set in .env.local or the hosting environment and the app is rebuilt.`,
+      `Missing ${supabaseEnv.missing.join(" and ")}. Sign-in stays disabled until NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are set in .env.local or the hosting environment and the app is rebuilt.`,
     );
   }
   if (!hasInstanceId(process.env) && (phase === PHASE_PRODUCTION_BUILD || phase === PHASE_DEVELOPMENT_SERVER)) {

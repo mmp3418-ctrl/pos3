@@ -1,3 +1,4 @@
+import { ENABLE_REAL_PRINTING } from "@/config/productionFlags";
 import {
   forgetConnectedRole,
   pairHardwareRole,
@@ -52,7 +53,7 @@ export async function pairPrinter(
 export async function printThermalReceipt(lines: string[]): Promise<HardwareActionResult> {
   const payloadText = lines.join("\n");
   const arabic = containsArabic(payloadText);
-  const sent = arabic ? false : await sendBytesToRole("thermal_80mm", buildEscPosReceipt(lines));
+  const sent = !ENABLE_REAL_PRINTING || arabic ? false : await sendBytesToRole("thermal_80mm", buildEscPosReceipt(lines));
 
   if (sent) {
     return { ok: true, message: "تم إرسال الإيصال إلى الطابعة الحرارية." };
@@ -75,7 +76,7 @@ export async function printBarcodeLabel(input: {
   barcode: string;
   priceLabel: string;
 }): Promise<HardwareActionResult> {
-  const sent = containsArabic(input.name)
+  const sent = !ENABLE_REAL_PRINTING || containsArabic(input.name)
     ? false
     : await sendBytesToRole("label_printer", buildTsplLabel(input));
 

@@ -89,8 +89,6 @@ supabase/migrations/021_offline_sync.sql                    مفاتيح ودو�
 supabase/rollback/021_offline_sync_rollback.sql             التراجع عن الترحيل 021
 supabase/migrations/022_pinned_pos_items.sql                 أصناف نقطة البيع المثبتة
 supabase/rollback/022_pinned_pos_items_rollback.sql          التراجع عن الترحيل 022
-supabase/compat/pos2_compat.sql                             ترقية المخطط المختصر (sell_price وopened_by)
-supabase/compat/pos2_compat_rollback.sql                    التراجع عن ترقية المخطط المختصر
 public/manifest.webmanifest                                بيان تطبيق الويب القابل للتثبيت
 public/sw.js                                               عامل الخدمة لتخزين هيكل التطبيق
 ```
@@ -106,14 +104,15 @@ copy .env.example .env.local
 2. ضع قيم مشروع Supabase في `.env.local`:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-NEXT_PUBLIC_INSTANCE_ID=your-instance-id
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
+NEXT_PUBLIC_INSTANCE_ID=
 ```
 
-`NEXT_PUBLIC_INSTANCE_ID` اختياري ويميز تخزين المتصفح لهذه النسخة. قيمته في Project 2 هي `pos2_jwhehoomjecqjkmoskbt`، وتُستخدم تلقائيًا لهذا المشروع إن غاب المتغير. تُثبَّت قيم `NEXT_PUBLIC_*` وقت البناء، فأعد تنفيذ `npm run build` بعد تغييرها.
+`NEXT_PUBLIC_INSTANCE_ID` اختياري ويميز تخزين المتصفح لهذه النسخة. قيمة هذه النسخة الإنتاجية هي `pos3_prod` وتُضبط في `.env.local` أو إعدادات الاستضافة، بلا قيمة مضمّنة في الكود. تُثبَّت قيم `NEXT_PUBLIC_*` وقت البناء، فأعد تنفيذ `npm run build` بعد تغييرها.
 
-يقبل `NEXT_PUBLIC_SUPABASE_ANON_KEY` مفاتيح `sb_publishable_` ومفاتيح `anon` القديمة. عند غيابه يُستخدم `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` ثم `SUPABASE_ANON_KEY`، وعند غياب الرابط يُستخدم `SUPABASE_URL`. تُقرأ البدائل في `next.config.ts` وقت البناء وتصل إلى المتصفح. يتوقف البناء إذا وُضع مفتاح `sb_secret_` أو `service_role` في أحدها.
+يقبل مفتاح الاتصال `NEXT_PUBLIC_SUPABASE_ANON_KEY` أو `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`، بما في ذلك مفاتيح البادئة العامة ومفاتيح `anon` القديمة. تُقرأ القيم في `next.config.ts` وقت البناء وتصل إلى المتصفح. يتوقف البناء إذا وُضع مفتاح `sb_secret_` أو `service_role` في أحدها.
 
 رسالة «الاتصال بقاعدة البيانات غير مُعدّ بعد» في `/login` تعني أن الرابط أو المفتاح كان غائبًا وقت البناء، ويذكر سجل البناء اسم المتغير الناقص. ملف `.env.local` لا يُرفع إلى Git، فأضف المتغيرين في إعدادات الاستضافة ثم أعد البناء.
 
@@ -121,7 +120,7 @@ NEXT_PUBLIC_INSTANCE_ID=your-instance-id
 
 لا تضع مفتاح `service_role` في أي متغير `NEXT_PUBLIC_*`. ملف `.env.local` مستبعد من Git.
 
-3. إذا كانت قاعدة البيانات تستخدم المخطط المختصر (العمود `products.sell_price`) فنفّذ `supabase/compat/pos2_compat.sql` وحده كما في قسم «المخطط المختصر» أدناه، وتجاوز القائمة التالية. لقاعدة جديدة الصق في Supabase SQL Editor محتوى:
+3. لقاعدة جديدة الصق في Supabase SQL Editor محتوى:
 
 ```text
 supabase/migrations/001_initial_schema.sql
@@ -145,6 +144,7 @@ supabase/migrations/018_setup_options_documents.sql
 supabase/migrations/019_pos_user_sessions.sql
 supabase/migrations/020_cross_device_sync.sql
 supabase/migrations/021_offline_sync.sql
+supabase/migrations/022_pinned_pos_items.sql
 ```
 
 ثم نفّذ الاستعلام. الملف قابل لإعادة التشغيل.
@@ -190,39 +190,7 @@ npm run dev
 
 ### المخطط المختصر
 
-المخطط المختصر يستخدم أعمدة مثل `products.sell_price` و`shifts.opened_by` و`expenses.title` و`payments.method` و`stock_movements.delta_qty`، وقد يحتوي نسختين خاصتين من `upsert_shift_sync` و`create_sale_atomic`.
-
-1. خذ نسخة احتياطية من قاعدة البيانات.
-2. نفّذ `supabase/compat/pos2_compat.sql` وحده في Supabase SQL Editor. لا تنفّذ ملفات `supabase/migrations/` على هذا المخطط. الملف يعمل في معاملة واحدة ويقبل إعادة التشغيل.
-3. أعد تحميل التطبيق. الجلسات المفتوحة قبله تنتهي ويلزم تسجيل الدخول من جديد بكلمات المرور نفسها.
-
-ما يفعله الملف:
-
-- يوسّع المبالغ والكميات إلى ثلاث خانات عشرية، ويستبدل قيود `CHECK` السابقة بقيود تناسب عمليات التطبيق.
-- يضيف الأعمدة التي يقرؤها التطبيق (`sale_price` و`cashier_id` و`line_total` و`category` و`qty` وغيرها) ويبقي الأعمدة الأصلية متطابقة معها عبر مشغّلات.
-- يضيف الجداول `profiles` و`purchase_items` و`sale_refunds` و`sale_refund_items` و`document_store_snapshots` و`audit_log` و`sync_signals`.
-- يغلق الورديات المفتوحة بلا مستخدم، ويبقي أحدث وردية مفتوحة لكل مستخدم. فهرس فريد يمنع ورديتين مفتوحتين للمستخدم نفسه.
-- ينقل `upsert_shift_sync` و`create_sale_atomic` الأصليتين إلى `pos_private` ويثبّت نسختي التطبيق.
-- يستبدل دوال المستخدمين بدوال تصدر رمز جلسة صالحًا 30 يومًا. كلمات المرور بصيغة bcrypt، وتتوقف المحاولات 5 دقائق بعد 10 إخفاقات لاسم المستخدم نفسه.
-- يجعل الجداول للقراءة فقط بسياسات RLS حسب الدور. كل كتابة تمر بدالة تنفّذ العملية في معاملة واحدة ومرة واحدة لكل مفتاح.
-- يضيف فهرسًا فريدًا لـ `client_sync_id` في جداول التشغيل. مفتاح بند البيع هو `<مفتاح الفاتورة>:<معرّف الصنف>`.
-- يسجّل `audit_log` تعديل الأصناف والتسويات والمرتجعات وإغلاق الورديات والإعدادات والمستخدمين.
-
-| الدالة | الاستخدام |
-| --- | --- |
-| `sync_operation(p_key, p_kind, p_payload)` | المنتجات والتصنيفات والمخزون والمرتجعات والعملاء والموردون والمشتريات والمصروفات. النوع `probe` يعيد `{ ok: true, all_operations: true }` |
-| `upsert_shift_sync` | فتح الوردية وإغلاقها. تحسب `expected_cash` و`difference` و`sales_total` |
-| `create_sale_atomic(p_payload)` | البيع. يستقبل `idempotency_key` و`shift_id` و`customer_id` و`items` (`product_id` و`qty` و`unit_price`) و`discount` و`total` و`paid_amount` و`payment_method` و`store_snapshot` و`created_at`، ويعيد بيانات الفاتورة مع `ok` و`duplicate`. تعيد الدالة حساب الإجمالي وترفض اختلافه عن المرسل |
-| `complete_sale_instant` | البيع بمفتاح `p_idempotency_key` للنسخ الأقدم من التطبيق |
-| `upsert_store_settings_sync` | الإعدادات للمدير. تضبط `setup_completed` بعد حفظ القيم وفي المعاملة نفسها |
-| `create_pos_logo_ticket` | إذن رفع شعار واحد إلى `store-assets` |
-
-- النقد المتوقع = رصيد الافتتاح + المدفوع نقدًا أو مختلطًا − مصروفات الوردية. المرتجعات لا تُخصم منه.
-- الشراء يحدّث `cost_price` بآخر تكلفة شراء.
-- يحمل `sync_signals` اسم الجدول المتغير فقط عبر Realtime، ثم يقرأ كل جهاز البيانات بصلاحيته.
-- قبل تنفيذ الملف تُستخدم `upsert_shift_sync(p_client_sync_id, p_opened_by, p_status, p_opening_cash, p_closing_cash, p_notes)` إن وُجدت. لأنها تعيد أي وردية مفتوحة، تُستدعى للفتح فقط حين لا توجد وردية مفتوحة، وللإغلاق بمفتاح الوردية المخزّن، وإلا يُكتب صف الوردية مباشرة.
-- قبل تنفيذ الملف يعمل الدخول وفتح الوردية وإغلاقها وإضافة المنتجات والعملاء والموردين والمصروفات وحفظ الإعدادات المتاحة. البيع والمرتجع والتحصيل والتسوية والمشتريات تتطلب تنفيذه.
-- التراجع عبر `supabase/compat/pos2_compat_rollback.sql`: يعيد دوال الدخول والوردية والبيع الأصلية والوصول المباشر بالمفتاح العام، ويحتفظ بالبيانات والأعمدة المضافة.
+التطبيق يقرأ أعمدة مختصرة مثل `products.sell_price` و`shifts.opened_by` عند وجودها. ملفات ترقية مشروع سابق غير مضمّنة في هذه النسخة. لقاعدة جديدة نفّذ ترحيلات `supabase/migrations/` بالترتيب حتى `022_pinned_pos_items.sql`.
 
 ## الصلاحيات
 

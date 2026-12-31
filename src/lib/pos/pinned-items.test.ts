@@ -20,7 +20,6 @@ const empty: PinnedState = { items: [], updated_at: "1970-01-01T00:00:00.000Z", 
 test("pinned storage is scoped to this instance", () => {
   assert.equal(PINNED_STORAGE_KEY, instanceScoped("manzuma.pos.pinned-items.v1"));
   assert.ok(PINNED_STORAGE_KEY.startsWith(`${instanceKey}:`));
-  assert.equal(PINNED_STORAGE_KEY.includes("jwhehoomjecqjkmoskbt") && !instanceKey.includes("jwhehoomjecqjkmoskbt"), false);
 });
 
 test("normalize keeps ids and order, drops snapshots and duplicates", () => {

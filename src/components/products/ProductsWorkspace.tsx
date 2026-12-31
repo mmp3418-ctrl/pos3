@@ -23,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { ALLOW_PRODUCT_DELETE, ALLOW_REPORTS_EXPORT } from "@/config/productionFlags";
 import { BarcodeLabelsModal } from "@/components/products/BarcodeLabelsModal";
 import { CategoriesModal } from "@/components/products/CategoriesModal";
 import { ProductFormModal } from "@/components/products/ProductFormModal";
@@ -185,7 +186,7 @@ export function ProductsWorkspace({
   useDomainSync(["products", "categories", "settings"], refresh);
 
   async function toggleActive(product: CatalogProduct) {
-    if (!isAdmin) {
+    if (!isAdmin || !ALLOW_PRODUCT_DELETE) {
       return;
     }
 
@@ -205,6 +206,9 @@ export function ProductsWorkspace({
   }
 
   function downloadCatalog() {
+    if (!ALLOW_REPORTS_EXPORT) {
+      return;
+    }
     const scale = getCurrencyScale(liveStore.currency_code, liveStore.locale);
     const csv = catalogToCsv(
       liveProducts.map((product) => ({
@@ -313,10 +317,12 @@ export function ProductsWorkspace({
           />
         </>
       ) : null}
-      <button type="button" onClick={downloadCatalog} className="btn-secondary">
-        <Icon icon={Download} />
-        تصدير
-      </button>
+      {ALLOW_REPORTS_EXPORT ? (
+        <button type="button" onClick={downloadCatalog} className="btn-secondary">
+          <Icon icon={Download} />
+          تصدير
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={() => {
@@ -514,7 +520,7 @@ export function ProductsWorkspace({
                               onToggle={() => pinned.toggle(product.id)}
                             />
                             <RowAction icon={Barcode} label="ملصق" name={product.name} onClick={() => previewLabel(product)} />
-                            {isAdmin ? (
+                            {isAdmin && ALLOW_PRODUCT_DELETE ? (
                               <RowAction
                                 icon={product.is_active ? EyeOff : Eye}
                                 label={product.is_active ? "إيقاف" : "تفعيل"}

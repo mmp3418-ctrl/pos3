@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { ALLOW_USER_MANAGEMENT } from "@/config/productionFlags";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/PageHeader";
 import {
@@ -274,7 +275,7 @@ export function SettingsWorkspace({
         role="tablist"
         aria-label="أقسام الإعدادات"
       >
-        {TABS.map((item) => (
+        {TABS.filter((item) => item.id !== "users" || ALLOW_USER_MANAGEMENT).map((item) => (
           <button
             key={item.id}
             type="button"
@@ -474,7 +475,7 @@ export function SettingsWorkspace({
 
       {tab === "operations" ? <OperationsSettingsPanel /> : null}
       {tab === "hardware" ? <HardwareSettingsTab /> : null}
-      {tab === "users" ? (
+      {tab === "users" && ALLOW_USER_MANAGEMENT ? (
         profile.role === "admin" ? (
           <UsersSettingsPanel actorId={profile.id} />
         ) : (
