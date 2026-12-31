@@ -1,0 +1,68 @@
+import { asRecord } from "@/lib/auth/pos-user";
+import type { AppDb } from "@/lib/data/db";
+import { fetchSettingsRow } from "@/lib/settings/canonical-row";
+import { parseHasUsers, resolveStoreConfigured, type RemoteSetupState } from "@/lib/setup/access";
+import { parseSetupFlag } from "@/lib/setup/state";
+
+type RpcError = { code?: string; message?: string };
+
+/** Network failures, timeouts and outages say nothing about the store. */
+function isUnreachable({ error, status }: { error: RpcError | null; status?: number }): boolean {
+  if (!error) {
+    return false;
+  }
+  const code = error.code ?? "";
+  return !code || (status ?? 0) >= 500 || status === 429 || code.startsWith("08") || code.startsWith("PGRST00") || code.startsWith("57");
+}
+
+async function readHasUsers(db: AppDb, timeoutMs: number): Promise<boolean | null> {
+  const response = await db.rpc("has_pos_users").abortSignal(AbortSignal.timeout(timeoutMs));
+  const answer = response.error ? null : parseHasUsers(response.data);
+  if (answer !== null || isUnreachable(response)) {
+    return answer;
+  }
+
+  // Databases without has_pos_users still answer through the user list.
+  const listed = await db.rpc("list_pos_users").abortSignal(AbortSignal.timeout(timeoutMs));
+  if (listed.error) {
+    console.warn("pos users check failed", listed.error.code || "network");
+    return null;
+  }
+  const body = asRecord(listed.data);
+  const rows = Array.isArray(listed.data) ? listed.data : body?.ok === false ? null : body?.users;
+  // An empty or unexpected body is no proof that the store has no users.
+  return Array.isArray(rows) ? rows.length > 0 : null;
+}
+
+async function readSetupCompleted(db: AppDb, timeoutMs: number): Promise<boolean | null> {
+  const response = await fetchSettingsRow(db, "setup_completed", {
+    signal: AbortSignal.timeout(timeoutMs),
+    retry: false,
+  });
+  const stored = response.error ? null : parseSetupFlag(response.data?.setup_completed);
+  if (stored !== null || isUnreachable(response)) {
+    return stored;
+  }
+
+  // Row security can hide store_settings before sign-in.
+  const status = await db.rpc("get_setup_status").abortSignal(AbortSignal.timeout(timeoutMs));
+  return status.error ? null : parseSetupFlag(asRecord(status.data)?.setup_completed);
+}
+
+export async function readRemoteSetupState(db: AppDb, timeoutMs = 5000): Promise<RemoteSetupState> {
+  const settle = (reading: Promise<boolean | null>) =>
+    reading.catch((cause: unknown) => {
+      console.warn("setup status unavailable", cause instanceof Error ? cause.name : "unknown");
+      return null;
+    });
+  const [hasUsers, setupCompleted] = await Promise.all([
+    settle(readHasUsers(db, timeoutMs)),
+    settle(readSetupCompleted(db, timeoutMs)),
+  ]);
+  return { hasUsers, setupCompleted };
+}
+
+/** Returns null when the database cannot tell whether the store is in use. */
+export async function readRemoteConfigured(db: AppDb, timeoutMs?: number): Promise<boolean | null> {
+  return resolveStoreConfigured(await readRemoteSetupState(db, timeoutMs));
+}
