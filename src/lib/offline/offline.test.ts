@@ -154,6 +154,15 @@ test("a failed product edit does not block later sales or shifts", async () => {
   assert.deepEqual(h.sent, ["p", "s", "z"]);
 });
 
+test("a failed product create does not block a later sale or return", async () => {
+  const tables = seed();
+  const created = run(tables, { kind: "product_create", payload: { id: "p2", fields: { name: "قهوة", sale_price: "5" }, opening_stock: "0" } }, admin, "p");
+  const nextSale = run(tables, sale("s", 1, "10"), admin, "s");
+  const h = harness([created, nextSale], { p: { status: "failed", error: "x" } });
+  assert.deepEqual(await drainQueue([created, nextSale], h.handlers), { synced: 1, interrupted: false });
+  assert.deepEqual(h.sent, ["p", "s"]);
+});
+
 test("network failures retry three times, then stop the run", async () => {
   const tables = seed();
   const a = run(tables, sale("a", 1, "10"), admin, "a");

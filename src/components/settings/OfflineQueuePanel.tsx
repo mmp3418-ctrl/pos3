@@ -96,8 +96,8 @@ export function OfflineQueuePanel() {
 
   return (
     <SettingsSection
-      title="العمليات غير المتزامنة"
-      description="ما سُجّل على هذا الجهاز ولم يصل إلى الخادم بعد. يمكنك نقله إلى جهاز آخر أو استعادته لاحقًا."
+      title="نسخة JSON والسجلات المحلية"
+      description="صدّر نسخة JSON من السجلات والعمليات المعلّقة، أو استعدها بعد مسح بيانات المتصفح أو تغيير الجهاز."
     >
       <div className="space-y-5">
         <StoragePersistence detailed />
@@ -111,11 +111,11 @@ export function OfflineQueuePanel() {
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" disabled={busy !== null} onClick={startExport}>
               <Icon icon={Download} />
-              {busy === "export" ? "جارٍ التصدير..." : "تصدير العمليات"}
+              {busy === "export" ? "جارٍ التصدير..." : "تصدير نسخة JSON"}
             </button>
             <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => input.current?.click()}>
               <Icon icon={Upload} />
-              {busy === "read" ? "جارٍ القراءة..." : "استيراد العمليات"}
+              {busy === "read" ? "جارٍ القراءة..." : "استعادة نسخة JSON"}
             </button>
             <input
               ref={input}

@@ -71,7 +71,7 @@ export async function verifyOfflineFirstContract(): Promise<OfflineFirstReport> 
       if (!layers.indexedDb) {
         failures.push(`قاعدة IndexedDB النشطة هي ${db.name} بدل ${POS_DB_NAME}.`);
       }
-      const needed = ["products", "customers", "shifts", "sales", "store_settings", "pos_users", "pinned_pos_items", "sync_outbox", "sync_meta", "sync_queue"];
+      const needed = ["products", "categories", "customers", "shifts", "sales", "sale_items", "sale_refunds", "returns", "debts", "payments", "expenses", "store_settings", "pos_users", "pinned_pos_items", "sync_outbox", "outbox", "sync_meta", "sync_queue"];
       for (const store of needed) {
         if (!db.objectStoreNames.contains(`${instanceKey}:${store}`)) {
           failures.push(`المخزن ${store} غير موجود في قاعدة هذه النسخة.`);

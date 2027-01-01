@@ -31,6 +31,7 @@ export type QueueTransfer = {
     held_carts: HeldCart[];
     settings: SettingsPatch;
     tables: Partial<Record<MirroredTable, Row[]>>;
+    pos_users: Row[];
   };
 };
 
@@ -78,6 +79,7 @@ export function buildTransfer(input: {
   sales: QueuedOfflineSale[];
   carts: HeldCart[];
   settings: { settings: SettingsPatch; pending: SettingsPatch; key?: string } | null;
+  posUsers?: Row[];
   now: string;
 }): QueueTransfer {
   const admin = input.actor.role === "admin";
@@ -105,8 +107,15 @@ export function buildTransfer(input: {
       held_carts: input.carts,
       settings: admin && input.settings ? pickSettings(input.settings.settings) : {},
       tables: exportedTables(input.tables, items, ids, input.actor),
+      pos_users: admin ? (input.posUsers ?? []).map(publicUser) : [],
     },
   };
+}
+
+const SECRET_USER_KEYS = ["password", "password_hash", "pin", "pin_hash", "secret", "token"];
+
+function publicUser(row: Row): Row {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !SECRET_USER_KEYS.includes(key))) as Row;
 }
 
 function list<T>(value: unknown, parse: (entry: unknown) => T | null, what: string): T[] {
@@ -168,6 +177,7 @@ export function parseTransfer(raw: string): QueueTransfer {
       held_carts: list(local.held_carts, (v) => (isHeldCart(v) ? v : null), "السلال المعلّقة"),
       settings: pickSettings(local.settings),
       tables,
+      pos_users: Array.isArray(local.pos_users) ? local.pos_users.slice(0, MAX_ROWS).filter(isRow).map(publicUser) : [],
     },
   };
 }

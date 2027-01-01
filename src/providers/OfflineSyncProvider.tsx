@@ -19,7 +19,8 @@ import {
   reportConnectivity,
 } from "@/lib/offline/connectivity";
 import { onBackgroundSync, scheduleBackgroundSync, schedulePeriodicSync } from "@/lib/offline/durable/background-sync";
-import { discardOperation, retryFailedOperations, retryOperation } from "@/lib/offline/engine";
+import { discardOperation, retryFailedOperations, retryOperation, skipFailedOperation } from "@/lib/offline/engine";
+import { requestPersistentStorage, type StoragePersistenceStatus } from "@/lib/offline/durable/persistence";
 import { verifyOfflineFirstContract, type OfflineFirstReport } from "@/lib/offline/verify-contract";
 import { ensureMirror } from "@/lib/offline/mirror";
 import type { SyncItem } from "@/lib/offline/operations";
@@ -52,6 +53,8 @@ type OfflineSyncContextValue = {
   retry: (id: string) => Promise<void>;
   retryFailed: () => Promise<void>;
   discard: (id: string) => Promise<void>;
+  skip: (id: string) => Promise<void>;
+  storagePersistenceStatus: StoragePersistenceStatus;
   contract: OfflineFirstReport | null;
 };
 
@@ -66,6 +69,7 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [contract, setContract] = useState<OfflineFirstReport | null>(null);
+  const [storagePersistenceStatus, setStoragePersistenceStatus] = useState<StoragePersistenceStatus>("unsupported");
   const readTicket = useRef(0);
 
   const refreshLocalState = useCallback(() => {
@@ -101,6 +105,12 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
     }
     await runReconnectSync({ userId: profile.id, role: profile.role });
   }, [profile.id, profile.role]);
+
+  useEffect(() => {
+    void requestPersistentStorage()
+      .then((state) => setStoragePersistenceStatus(state.status))
+      .catch((error: unknown) => console.warn("storage persistence request failed", error));
+  }, []);
 
   useEffect(() => {
     if (!profile.id || !isCloudSyncEnabled()) {
@@ -166,6 +176,9 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
     const stopBackground = onBackgroundSync(async () => (await pingSupabaseReachability()) && flushEverything({ force: true }));
     void schedulePeriodicSync();
 
+    void requestPersistentStorage()
+      .then((state) => setStoragePersistenceStatus(state.status))
+      .catch((error: unknown) => console.warn("storage persistence request failed", error));
     void hydrateHeldCarts();
     void hydrateOfflineSales()
       .catch((error: unknown) => console.warn("reading saved sales failed", error))
@@ -228,9 +241,11 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       retry: retryOperation,
       retryFailed: retryFailedOperations,
       discard: discardOperation,
+      skip: skipFailedOperation,
+      storagePersistenceStatus,
       contract,
     };
-  }, [contract, items, legacySales, message, online, settingsPending, syncNow, syncing]);
+  }, [contract, items, legacySales, message, online, settingsPending, storagePersistenceStatus, syncNow, syncing]);
 
   return (
     <OfflineSyncContext.Provider value={value}>{children}</OfflineSyncContext.Provider>

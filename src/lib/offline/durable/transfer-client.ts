@@ -7,7 +7,9 @@ import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
 import { MAX_TRANSFER_BYTES, TransferError, buildTransfer, mergeTransfer, parseTransfer, type MergeResult, type QueueTransfer } from "@/lib/offline/durable/transfer";
 import { flushQueue, isRepeatable } from "@/lib/offline/engine";
 import { claimMirror, ensureMirror, invalidateMirror } from "@/lib/offline/mirror";
+import { persistOfflinePosUsers, readOfflinePosUsers } from "@/lib/offline-db";
 import { localStoreAvailable, mutateState, readBackupQueue, readState } from "@/lib/offline/store";
+import type { Row } from "@/lib/offline/tables";
 import { emptyTables } from "@/lib/offline/tables";
 import { hydrateHeldCarts, saveHeldCarts } from "@/lib/pos/held-carts";
 import { hydrateOfflineSales, importOfflineSales, pendingOfflineSales } from "@/lib/pos/offline-queue";
@@ -36,7 +38,13 @@ async function localState() {
 
 export async function exportQueue(): Promise<{ filename: string; content: string; count: number }> {
   const user = signedIn();
-  const [state, sales, carts, record] = await Promise.all([localState(), hydrateOfflineSales(), hydrateHeldCarts(), hydrateLocalSettings()]);
+  const [state, sales, carts, record, posUsers] = await Promise.all([
+    localState(),
+    hydrateOfflineSales(),
+    hydrateHeldCarts(),
+    hydrateLocalSettings(),
+    readOfflinePosUsers<Row>(),
+  ]);
   const now = new Date().toISOString();
   const usable = record && !isAbandonedSetup(record) ? record : null;
   const transfer = buildTransfer({
@@ -47,6 +55,7 @@ export async function exportQueue(): Promise<{ filename: string; content: string
     sales: pendingOfflineSales(sales),
     carts,
     settings: usable && { settings: usable.settings, pending: usable.pending_db_sync ? usable.pending : {}, key: usable.sync?.idempotency_key },
+    posUsers,
     now,
   });
   return {
@@ -89,6 +98,14 @@ export async function importQueue(transfer: QueueTransfer): Promise<ImportResult
     return mergeTransfer(state, transfer, user, repeatable);
   });
   const sales = transfer.offline_sales.length > 0 ? await importOfflineSales(transfer.offline_sales) : 0;
+  if (user.role === "admin" && transfer.local_state.pos_users.length > 0) {
+    const existing = await readOfflinePosUsers<Row>();
+    const known = new Set(existing.map((row) => row.id));
+    const added = transfer.local_state.pos_users.filter((row) => !known.has(row.id));
+    if (added.length > 0) {
+      await persistOfflinePosUsers([...existing, ...added]);
+    }
+  }
 
   const carts = await hydrateHeldCarts();
   const fresh = transfer.local_state.held_carts.filter((cart) => !carts.some((held) => held.id === cart.id));

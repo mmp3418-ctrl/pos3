@@ -148,11 +148,31 @@ async function update(table: MirroredTable, id: string, fields: Fields): Promise
 
 const CODES = { barcode: "هذا الباركود مستخدم لصنف آخر.", sku: "رمز الصنف (SKU) مستخدم لصنف آخر." } as const;
 
+const NUMERIC_DEFAULTS = [
+  "sale_price",
+  "cost_price",
+  "wholesale_price",
+  "stock_qty",
+  "min_stock_alert",
+  "opening_stock",
+  "discount",
+  "paid_amount",
+  "amount",
+  "opening_cash",
+  "closing_cash",
+  "qty",
+] as const;
+
 function stripEmptyForeignKeys(fields: Fields): Fields {
   const next = { ...fields };
-  for (const key of ["category_id", "customer_id", "supplier_id", "shift_id"]) {
-    if (next[key] === "" || next[key] === undefined || (key === "category_id" && next[key] === null)) {
+  for (const [key, value] of Object.entries(next)) {
+    if ((key === "id" || key.endsWith("_id")) && (value === "" || value === undefined || (key === "category_id" && value === null))) {
       delete next[key];
+    }
+  }
+  for (const key of NUMERIC_DEFAULTS) {
+    if (next[key] === "" || next[key] === null) {
+      next[key] = "0";
     }
   }
   return next;
@@ -161,6 +181,8 @@ function stripEmptyForeignKeys(fields: Fields): Fields {
 async function tryProductRpc(id: string, fields: Fields, openingStock?: string): Promise<boolean> {
   const payload = stripEmptyForeignKeys({ id, ...fields, ...(openingStock !== undefined ? { opening_stock: openingStock, stock_qty: openingStock } : {}) });
   const candidates: Array<[string, Fields]> = [
+    ["upsert_product_sync", { p_payload: payload }],
+    ["upsert_product_sync", payload],
     ["save_product", { p_payload: payload }],
     ["upsert_product", { p_payload: payload }],
     ["save_product", payload],

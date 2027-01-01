@@ -25,9 +25,9 @@ const STATUS_LABELS: Record<SyncItem["status"], string> = {
 
 function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) {
   const { storeSettings } = useAppSync();
-  const { online, retry, discard } = useOfflineSync();
+  const { online, retry, skip, discard } = useOfflineSync();
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"skip" | "discard" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const failed = isFailed(item);
 
@@ -44,7 +44,7 @@ function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) 
       setError("تعذر تنفيذ الإجراء. أعد المحاولة.");
     } finally {
       setBusy(false);
-      setConfirming(false);
+      setConfirming(null);
     }
   }
 
@@ -63,29 +63,39 @@ function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) 
           إعادة المحاولة رقم {item.retry_count} بعد {formatDateTime(item.next_retry_at, { locale: storeSettings.locale, timeZone: storeSettings.timezone })}
         </p>
       ) : null}
-      {item.error ? <p className="text-sm text-zinc-900">{item.error}</p> : null}
+      {item.error ? <p className="break-words text-sm text-zinc-900">{item.error}</p> : null}
       {error ? <p role="alert" className="text-sm font-medium text-danger">{error}</p> : null}
       {failed && !confirming ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary" disabled={busy || !online} onClick={() => void run(retry)}>
             إعادة المحاولة
           </button>
-          <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming(true)}>
+          <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming("skip")}>
             تخطي
+          </button>
+          <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming("discard")}>
+            حذف من الجهاز
           </button>
         </div>
       ) : null}
       {confirming ? (
         <div className="space-y-2">
           <p className="text-sm text-zinc-900">
-            سيتم تخطي هذه العملية الفاشلة حتى لا توقف المبيعات والورديات التالية
-            {dependents > 0 ? `، ومعها ${dependents} من العمليات المرتبطة بسجل أنشأته` : ""}. هل تريد المتابعة؟
+            {confirming === "skip"
+              ? "سيتم تخطي إرسال هذه العملية مع الإبقاء على أثرها المحلي حتى تُزامَن العمليات التالية."
+              : `ستُحذف هذه العملية من الجهاز ويُلغى أثرها المحلي${dependents > 0 ? `، ومعها ${dependents} من العمليات المرتبطة بسجل أنشأته` : ""}.`}{" "}
+            هل تريد المتابعة؟
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary text-danger" disabled={busy} onClick={() => void run(discard)}>
-              تأكيد التخطي
+            <button
+              type="button"
+              className="btn-secondary text-danger"
+              disabled={busy}
+              onClick={() => void run(confirming === "skip" ? skip : discard)}
+            >
+              {confirming === "skip" ? "تأكيد التخطي" : "تأكيد الحذف"}
             </button>
-            <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming(false)}>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming(null)}>
               إلغاء
             </button>
           </div>

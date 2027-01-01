@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { instanceKey, instanceScoped } from "@/lib/instance";
 import { physicalStore } from "@/lib/offline-db";
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, backoffDelay, isBackingOff, nextRetry } from "@/lib/offline/durable/backoff";
-import { askPersistence, detectPlatform, persistenceHint, persistenceLabel } from "@/lib/offline/durable/persistence";
+import { askPersistence, detectPlatform, persistenceHint, persistenceLabel, storagePersistenceStatus } from "@/lib/offline/durable/persistence";
 import { makeEnvelope, newest, nextRev, parseEnvelope, readReplicas, writeReplicas, type Replica } from "@/lib/offline/durable/replicas";
 import { buildSnapshot, compactSnapshot, parseSnapshot, parseSyncItem, recoverable, withSyncKeys } from "@/lib/offline/durable/snapshot";
 import { TransferError, buildTransfer, mergeTransfer, parseTransfer } from "@/lib/offline/durable/transfer";
@@ -183,6 +183,9 @@ test("persistence is requested and described in Arabic", async () => {
   assert.deepEqual(await askPersistence({ persist: async () => { throw new Error("no"); }, persisted: async () => false }), { supported: true, persisted: false });
   assert.equal(persistenceLabel({ persisted: true }), "محمي ضد الحذف التلقائي");
   assert.equal(persistenceLabel({ persisted: false }), "تخزين مؤقت حسب المتصفح");
+  assert.equal(storagePersistenceStatus({ supported: true, persisted: true }), "persisted");
+  assert.equal(storagePersistenceStatus({ supported: true, persisted: false }), "best-effort");
+  assert.equal(storagePersistenceStatus({ supported: false, persisted: false }), "unsupported");
   assert.equal(detectPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) CriOS/120 Mobile Safari/604.1"), "ios");
   assert.equal(detectPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1", 5), "ios");
   assert.equal(detectPlatform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/17 Safari/605.1"), "safari");

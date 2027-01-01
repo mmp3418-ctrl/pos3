@@ -15,11 +15,51 @@ function touched(item: SyncItem): string[] {
   return [...item.refs, ...item.effects.map((effect) => effect.id)];
 }
 
-const INDEPENDENT_KINDS = new Set<SyncItem["kind"]>(["sale_complete", "shift_open", "shift_close"]);
+const INDEPENDENT_KINDS = new Set<SyncItem["kind"]>([
+  "sale_complete",
+  "sale_refund",
+  "customer_payment",
+  "shift_open",
+  "shift_close",
+  "expense_create",
+]);
 
 /** Independent lanes may flush even when another entity failed. True dependents still wait. */
 function isIndependent(item: SyncItem): boolean {
   return INDEPENDENT_KINDS.has(item.kind);
+}
+
+function laneOf(item: SyncItem): string {
+  switch (item.kind) {
+    case "product_create":
+    case "product_update":
+    case "stock_adjust":
+      return "products";
+    case "category_create":
+    case "category_rename":
+    case "category_delete":
+      return "categories";
+    case "sale_complete":
+      return "sales";
+    case "sale_refund":
+      return "returns";
+    case "customer_create":
+    case "customer_update":
+    case "customer_payment":
+      return "debts";
+    case "shift_open":
+    case "shift_close":
+      return "shifts";
+    case "expense_create":
+      return "expenses";
+    case "supplier_create":
+    case "supplier_payment":
+      return "suppliers";
+    case "purchase_complete":
+      return "purchases";
+    default:
+      return "other";
+  }
 }
 
 /** Records whose later operations must wait for this one. */
@@ -31,13 +71,16 @@ function guarded(item: SyncItem): string[] {
 function needs(item: SyncItem): string[] {
   if (isIndependent(item)) {
     if (item.kind === "sale_complete") {
-      return [
-        item.payload.shift_id,
-        ...item.payload.items.map((line) => line.product_id).filter((id): id is string => typeof id === "string"),
-      ];
+      return [item.payload.shift_id];
     }
     if (item.kind === "shift_close") {
       return [item.payload.id, item.payload.client_sync_id].filter((id): id is string => typeof id === "string" && id !== "");
+    }
+    if (item.kind === "sale_refund") {
+      return [item.payload.sale_id];
+    }
+    if (item.kind === "customer_payment") {
+      return [item.payload.customer_id];
     }
     return item.creates;
   }
@@ -76,14 +119,16 @@ const MAX_ATTEMPTS = 3;
 export async function drainQueue(items: SyncItem[], handlers: DrainHandlers): Promise<{ synced: number; interrupted: boolean }> {
   const held = new Set<string>();
   const hold = (item: SyncItem) => guarded(item).forEach((id) => held.add(id));
+  const retryLanes = new Set<string>();
   let synced = 0;
+  let interrupted = false;
 
   for (const original of inOrder(items)) {
     if (!isUnsynced(original)) {
       continue;
     }
     const blockedByCreate = needs(original).some((id) => held.has(id));
-    if (isFailed(original) || !handlers.allowed(original) || blockedByCreate) {
+    if (isFailed(original) || !handlers.allowed(original) || blockedByCreate || retryLanes.has(laneOf(original))) {
       hold(original);
       continue;
     }
@@ -92,6 +137,11 @@ export async function drainQueue(items: SyncItem[], handlers: DrainHandlers): Pr
       return { synced, interrupted: true };
     }
     if (handlers.respectBackoff && isBackingOff(original, Date.parse(handlers.now()))) {
+      if (isIndependent(original)) {
+        interrupted = true;
+        retryLanes.add(laneOf(original));
+        continue;
+      }
       return { synced, interrupted: true };
     }
 
@@ -136,13 +186,17 @@ export async function drainQueue(items: SyncItem[], handlers: DrainHandlers): Pr
         error: outcome.error,
         uncertain: outcome.uncertain === true,
       });
-      return { synced, interrupted: true };
+      interrupted = true;
+      if (handlers.offline?.() || outcome.final || !isIndependent(original)) {
+        return { synced, interrupted: true };
+      }
+      retryLanes.add(laneOf(original));
     } else {
       await handlers.save({ ...item, status: outcome.status, error: outcome.error, uncertain: outcome.uncertain === true, next_retry_at: null });
       hold(item);
     }
   }
-  return { synced, interrupted: false };
+  return { synced, interrupted };
 }
 
 // Operations the database records in one transaction, under a key it stores.

@@ -4,12 +4,22 @@ export const TEMPORARY_LABEL = "تخزين مؤقت حسب المتصفح";
 
 export type StoragePlatform = "ios" | "safari" | "other";
 
+export type StoragePersistenceStatus = "persisted" | "best-effort" | "unsupported";
+
 export type PersistenceState = {
   supported: boolean;
   persisted: boolean;
+  status: StoragePersistenceStatus;
   platform: StoragePlatform;
   installed: boolean;
 };
+
+export function storagePersistenceStatus(state?: Pick<PersistenceState, "supported" | "persisted"> | null): StoragePersistenceStatus {
+  if (!state?.supported) {
+    return "unsupported";
+  }
+  return state.persisted ? "persisted" : "best-effort";
+}
 
 type StorageApi = { persist?: () => Promise<boolean>; persisted?: () => Promise<boolean> };
 
@@ -73,6 +83,7 @@ function publish(result: { supported: boolean; persisted: boolean }): Persistenc
   const nav = navigator as Navigator & { standalone?: boolean };
   current = {
     ...result,
+    status: storagePersistenceStatus(result),
     platform: detectPlatform(nav.userAgent ?? "", nav.maxTouchPoints ?? 0),
     installed: nav.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches === true,
   };
@@ -102,6 +113,11 @@ export function requestPersistentStorage(manual = false): Promise<PersistenceSta
 
 export async function readPersistence(): Promise<PersistenceState> {
   return current ?? publish(await askPersistence(navigator.storage, false));
+}
+
+/** Last known persistence status after boot or a persist request. */
+export function readStoragePersistenceStatus(): StoragePersistenceStatus {
+  return current?.status ?? "unsupported";
 }
 
 export function subscribePersistence(listener: () => void): () => void {

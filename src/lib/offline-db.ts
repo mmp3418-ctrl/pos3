@@ -6,7 +6,7 @@ import { MIRRORED_TABLES } from "@/lib/offline/tables";
 export const POS_DB_NAME = `${instanceKey}_pos_db`;
 export const LEGACY_OFFLINE_DB_NAME = instanceScoped("manzuma-offline");
 const DB_NAME = POS_DB_NAME;
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 // Some browsers never answer an open request; callers must not wait forever.
 const OPEN_TIMEOUT_MS = 8000;
 export const LOCAL_SETTINGS_ID = "default";
@@ -23,6 +23,9 @@ export const OFFLINE_STORES = {
   syncOutbox: "sync_outbox",
   syncMeta: "sync_meta",
   pinnedItems: "pinned_pos_items",
+  returns: "returns",
+  debts: "debts",
+  outbox: "outbox",
 } as const;
 
 export type OfflineHeldCartRecord = {
@@ -322,7 +325,7 @@ export async function clearCachedShells(): Promise<void> {
 
   try {
     const tx = await beginTx(
-      [OFFLINE_STORES.kv, OFFLINE_STORES.storeSettings, OFFLINE_STORES.posUsers, OFFLINE_STORES.syncQueue, ...MIRRORED_TABLES],
+      [OFFLINE_STORES.kv, OFFLINE_STORES.storeSettings, OFFLINE_STORES.posUsers, OFFLINE_STORES.syncQueue, OFFLINE_STORES.returns, OFFLINE_STORES.debts, OFFLINE_STORES.outbox, ...MIRRORED_TABLES],
       "readwrite",
     );
     const kv = tx.objectStore(OFFLINE_STORES.kv);
@@ -341,6 +344,8 @@ export async function clearCachedShells(): Promise<void> {
       for (const table of MIRRORED_TABLES) {
         tx.objectStore(table).clear();
       }
+      tx.objectStore(OFFLINE_STORES.returns).clear();
+      tx.objectStore(OFFLINE_STORES.debts).clear();
       kv.delete(IDBKeyRange.bound("mirror.", "mirror.\uffff"));
     };
     await tx.done;

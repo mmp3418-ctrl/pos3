@@ -47,6 +47,7 @@ import {
 } from "@/lib/dual-write-settings";
 import { readLiveShift, type LiveShift } from "@/lib/data/shifts";
 import { isOnline, subscribeConnectivity } from "@/lib/offline/connectivity";
+import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { forgetSettingsRow } from "@/lib/offline/reader";
 import { deadline } from "@/lib/offline/remote";
 import { createClient, createSyncClient } from "@/lib/supabase/client";
@@ -73,6 +74,7 @@ const REALTIME_GROUPS: ReadonlyArray<readonly string[]> = [
   ["suppliers", "purchases", "payments"],
   ["profiles"],
   ["sale_items"],
+  ["sale_refunds", "sale_refund_items"],
   ["stock_movements"],
   ["pos_users"],
 ];
@@ -327,6 +329,7 @@ export function AppSyncProvider({
         pendingDomains.clear();
         realtimeTimer = null;
         flushSettings();
+        kickOutboxFlush();
         emitSyncEvent(domains);
       }, 250);
     }
@@ -430,6 +433,7 @@ export function AppSyncProvider({
       if (now) {
         forgetSettingsRow();
         attachChannels();
+        kickOutboxFlush();
         resync();
       }
     }
@@ -437,6 +441,7 @@ export function AppSyncProvider({
     function onVisibility() {
       // Returning to a tab fires both events.
       if (document.visibilityState === "visible" && isOnline() && Date.now() - lastResync > RESYNC_GAP_MS) {
+        kickOutboxFlush();
         resync();
       }
     }

@@ -447,7 +447,16 @@ export async function discardOperation(id: string): Promise<void> {
   kickOutboxFlush();
 }
 
-/** Skips a failed row so later independent sales and shifts can flush. */
+/** Drops a failed row from the outbox and keeps its local effect so later work can flush. */
 export async function skipFailedOperation(id: string): Promise<void> {
-  await discardOperation(id);
+  const dropped = await mutateState((state) => {
+    const item = state.queue.find((row) => row.id === id);
+    if (!item || !isFailed(item)) {
+      return [];
+    }
+    state.queue = state.queue.filter((row) => row.id !== id);
+    return [item];
+  });
+  announce(dropped);
+  kickOutboxFlush();
 }

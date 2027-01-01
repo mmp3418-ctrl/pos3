@@ -58,28 +58,30 @@ export function observe<T extends RemoteResponse>(response: T): T {
 /** A message safe to show; business rules in the database raise Arabic text. */
 export function describeRemoteError(error: RemoteError | null, fallback: string): string {
   const message = (error?.message ?? "").replace(/^.*ERROR:\s*/i, "").trim();
-  if (/[\u0600-\u06FF]/.test(message)) {
-    return message;
-  }
-  switch (error?.code) {
-    case "23505":
-      if (/sku/i.test(`${message} ${error?.details ?? ""}`)) {
-        return "رمز الصنف (SKU) مستخدم لصنف آخر.";
-      }
-      return /barcode/i.test(`${message} ${error?.details ?? ""}`) ? "هذا الباركود مستخدم لصنف آخر." : "السجل موجود مسبقًا في قاعدة البيانات.";
-    case "23503":
-      return "سجل مرتبط بهذه العملية غير موجود في قاعدة البيانات.";
-    case "23514":
-    case "23502":
-    case "22P02":
-      return "بيانات العملية لا تطابق قواعد قاعدة البيانات.";
-    case "42501":
-      return "ليست لديك صلاحية تنفيذ هذه العملية في قاعدة البيانات.";
-    case "42703":
-    case "42883":
-    case "PGRST202":
-      return "هذه العملية غير متاحة في قاعدة البيانات. يلزم تحديث قاعدة البيانات.";
-    default:
-      return fallback;
-  }
+  const text = /[\u0600-\u06FF]/.test(message)
+    ? message
+    : (() => {
+        switch (error?.code) {
+          case "23505":
+            if (/sku/i.test(`${message} ${error?.details ?? ""}`)) {
+              return "رمز الصنف (SKU) مستخدم لصنف آخر.";
+            }
+            return /barcode/i.test(`${message} ${error?.details ?? ""}`) ? "هذا الباركود مستخدم لصنف آخر." : "السجل موجود مسبقًا في قاعدة البيانات.";
+          case "23503":
+            return "سجل مرتبط بهذه العملية غير موجود في قاعدة البيانات.";
+          case "23514":
+          case "23502":
+          case "22P02":
+            return "بيانات العملية لا تطابق قواعد قاعدة البيانات.";
+          case "42501":
+            return "ليست لديك صلاحية تنفيذ هذه العملية في قاعدة البيانات.";
+          case "42703":
+          case "42883":
+          case "PGRST202":
+            return "هذه العملية غير متاحة في قاعدة البيانات. يلزم تحديث قاعدة البيانات.";
+          default:
+            return fallback;
+        }
+      })();
+  return error?.code ? `${error.code}: ${text}` : text;
 }

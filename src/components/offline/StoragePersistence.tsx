@@ -58,6 +58,7 @@ export function StoragePersistence({ detailed = false }: { detailed?: boolean })
         <Icon icon={state.persisted ? ShieldCheck : HardDrive} className={cn("mt-0.5", state.persisted ? "text-success" : "text-warning")} />
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-zinc-900">{persistenceLabel(state)}</p>
+          <p className="tabular-nums text-zinc-600">الحالة: {state.status}</p>
           {detailed || !state.persisted ? <p className="leading-6 text-zinc-600">{persistenceHint(state)}</p> : null}
           {denied && !state.persisted ? <p role="status" className="font-medium text-zinc-900">لم يمنح المتصفح الحماية الآن.</p> : null}
         </div>

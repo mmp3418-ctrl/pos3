@@ -69,7 +69,16 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 
 // Outside the "mirror." prefix, which signing out clears.
 const MARK_KEY = "durable.queue";
-const ALL = [OFFLINE_STORES.kv, OFFLINE_STORES.syncQueue, OFFLINE_STORES.syncOutbox, OFFLINE_STORES.syncMeta, ...MIRRORED_TABLES];
+const ALL = [
+  OFFLINE_STORES.kv,
+  OFFLINE_STORES.syncQueue,
+  OFFLINE_STORES.syncOutbox,
+  OFFLINE_STORES.syncMeta,
+  OFFLINE_STORES.returns,
+  OFFLINE_STORES.debts,
+  OFFLINE_STORES.outbox,
+  ...MIRRORED_TABLES,
+];
 // Saving an operation waits this long for the slower backup copies.
 const BACKUP_WAIT_MS = 800;
 
@@ -236,6 +245,19 @@ async function commit<T>(change: (state: LocalState, mark: QueueMark) => T): Pro
     });
     const queue = tx.objectStore(OFFLINE_STORES.syncQueue);
     const outbox = tx.objectStore(OFFLINE_STORES.syncOutbox);
+    const namedOutbox = tx.objectStore(OFFLINE_STORES.outbox);
+    const returns = tx.objectStore(OFFLINE_STORES.returns);
+    const debts = tx.objectStore(OFFLINE_STORES.debts);
+    for (const id of [...state.tables.sale_refunds.keys(), ...before[MIRRORED_TABLES.indexOf("sale_refunds")].keys()]) {
+      const row = state.tables.sale_refunds.get(id);
+      if (row) returns.put(row);
+      else returns.delete(id);
+    }
+    for (const id of [...state.tables.customers.keys(), ...before[MIRRORED_TABLES.indexOf("customers")].keys()]) {
+      const row = state.tables.customers.get(id);
+      if (row) debts.put(row);
+      else debts.delete(id);
+    }
     const gone: string[] = [];
     let lastSynced: string | null = null;
     state.queue = state.queue.map((item) => {
@@ -249,7 +271,9 @@ async function commit<T>(change: (state: LocalState, mark: QueueMark) => T): Pro
       }
       const next = withSyncKeys(item);
       queue.put(next);
-      outbox.put(toOutboxRecord(next, instanceKey));
+      const record = toOutboxRecord(next, instanceKey);
+      outbox.put(record);
+      namedOutbox.put(record);
       queueChanged = true;
       if (next.status === "synced") {
         gone.push(next.id);
@@ -260,6 +284,7 @@ async function commit<T>(change: (state: LocalState, mark: QueueMark) => T): Pro
     for (const id of queueBefore.keys()) {
       queue.delete(id);
       outbox.delete(id);
+      namedOutbox.delete(id);
       queueChanged = true;
       gone.push(id);
     }

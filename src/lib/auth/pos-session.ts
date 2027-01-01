@@ -36,6 +36,11 @@ function writeTabSession(session: PosSession): void {
   } catch (error) {
     console.warn("session kept in IndexedDB only", error);
   }
+  try {
+    window.localStorage.setItem(STORAGE_KEY, raw);
+  } catch (error) {
+    console.warn("session snapshot not saved to localStorage", error);
+  }
   // Route guards on the server cannot read browser storage, so they get a copy.
   writeCookie(encodeURIComponent(raw), COOKIE_MAX_AGE);
 }
@@ -52,6 +57,14 @@ export function readPosSession(): PosSession | null {
     }
   } catch (error) {
     console.warn("session storage unavailable", error);
+  }
+  try {
+    const snapshot = decodePosSession(window.localStorage.getItem(STORAGE_KEY));
+    if (snapshot) {
+      return snapshot;
+    }
+  } catch (error) {
+    console.warn("session snapshot unavailable", error);
   }
   return decodePosSession(readCookie()) ?? held;
 }
@@ -104,6 +117,11 @@ export async function clearPosSession(): Promise<void> {
     window.sessionStorage.removeItem(STORAGE_KEY);
   } catch (error) {
     console.warn("session storage unavailable", error);
+  }
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch (error) {
+    console.warn("session snapshot unavailable", error);
   }
   writeCookie("", 0);
   clearSessionCache();
