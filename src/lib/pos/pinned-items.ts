@@ -183,7 +183,7 @@ export function movePinned(state: PinnedState, productId: string, direction: -1 
   const items = [...state.items];
   const [row] = items.splice(index, 1);
   items.splice(target, 0, row);
-  return stamp(items);
+  return stamp(items.map((item, sort_order) => ({ ...item, sort_order })));
 }
 
 export function isPinned(state: PinnedState, productId: string): boolean {

@@ -2,6 +2,7 @@ import { idbGet, idbSet, IDB_KEYS } from "@/lib/cache/idb";
 import { instanceScoped } from "@/lib/instance";
 import { offlineWritesFrozen, readOfflineSalesQueue } from "@/lib/offline-db";
 import { scheduleBackgroundSync } from "@/lib/offline/durable/background-sync";
+import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
 import { makeEnvelope, newest, nextRev, readLocalReplica, readReplicas, writeReplicas } from "@/lib/offline/durable/replicas";
 import type { CartItem, CompletedReceipt, InvoiceIdentitySnapshot } from "@/lib/pos/types";
@@ -151,6 +152,7 @@ export async function enqueueOfflineSale(sale: QueuedOfflineSale): Promise<boole
   }
   void requestPersistentStorage();
   void scheduleBackgroundSync();
+  kickOutboxFlush();
   return true;
 }
 

@@ -3,6 +3,7 @@ import { createPosUser, updatePosUser, type StoreUserRow } from "@/lib/data/pos-
 import { persistOfflinePosUsers, readOfflinePosUsers } from "@/lib/offline-db";
 import { isOnline } from "@/lib/offline/connectivity";
 import { newId } from "@/lib/offline/durable/id";
+import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { markExtraOutbox, putExtraOutbox, readOutbox } from "@/lib/offline/outbox-extra";
 import { normalizePermissions, type PosPermissions } from "@/lib/auth/pos-user";
 import type { UserRole } from "@/types/database";
@@ -48,6 +49,7 @@ export async function createPosUserLocalFirst(
     payload: { ...input, id },
     idempotency_key: key,
   });
+  kickOutboxFlush();
   if (!isOnline()) {
     return { ok: true, id, pending: true };
   }
@@ -86,6 +88,7 @@ export async function updatePosUserLocalFirst(
     payload: { ...input },
     idempotency_key: key,
   });
+  kickOutboxFlush();
   if (!isOnline()) {
     return { ok: true, pending: true };
   }

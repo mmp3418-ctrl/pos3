@@ -54,9 +54,14 @@ test("a sale deducts stock and records items and movements", () => {
   assert.equal(tables.sales.size, 0);
 });
 
+test("a sale may oversell into zero or negative stock", () => {
+  const tables = seed();
+  run(tables, sale("oversell", 6, "60"));
+  assert.equal(stock(tables), -1000);
+});
+
 test("invalid sales are rejected", () => {
   rejects(() => run(seed(), sale("a", 0, "0")));
-  rejects(() => run(seed(), sale("a", 6, "60")));
   rejects(() => run(seed(), sale("a", 1, "9")));
   rejects(() => run(seed(), sale("a", 1, "0", { discount: "11" })));
   rejects(() => run(seed(), sale("a", 1, "0", { items: [] })));

@@ -334,22 +334,31 @@ export async function hasAtomicSale(): Promise<boolean | null> {
 async function recordSale(key: string, p: OperationPayloads["sale_complete"], actorId: string | null, full: boolean): Promise<unknown> {
   const base = { p_shift_id: p.shift_id, p_discount: p.discount, p_payment_method: p.payment_method, p_items: p.items, p_customer_id: p.customer_id };
   const atomic = await rpc("create_sale_atomic", { p_payload: salePayload(key, p, actorId) });
+  const stockRejected = (value: unknown) => /stock|insufficient|المخزون/i.test(typeof value === "string" ? value : JSON.stringify(value ?? ""));
   if (!atomic.error) {
-    return confirmed(atomic.data);
-  }
-  if (full && isMissingFunction(atomic)) {
-    throw new Stop({ status: "retry", error: RELOADING });
-  }
-  // Recorded under this key by an earlier attempt.
-  if (atomic.error.code === "23505") {
-    const earlier = await recordedSale(key);
-    if (earlier) {
-      return { sale_id: earlier, duplicate: true };
+    try {
+      return confirmed(atomic.data);
+    } catch (error) {
+      const outcomeError = error instanceof Stop && "error" in error.outcome ? error.outcome.error : "";
+      if (!(error instanceof Stop) || (!stockRejected(outcomeError) && !stockRejected(atomic.data))) {
+        throw error;
+      }
     }
-  }
-  // A raised error rolls the whole sale back, so the next function may try.
-  if (!isMissingFunction(atomic) && !isBrokenFunction(atomic.error)) {
-    throw failure(atomic);
+  } else {
+    if (full && isMissingFunction(atomic)) {
+      throw new Stop({ status: "retry", error: RELOADING });
+    }
+    // Recorded under this key by an earlier attempt.
+    if (atomic.error.code === "23505") {
+      const earlier = await recordedSale(key);
+      if (earlier) {
+        return { sale_id: earlier, duplicate: true };
+      }
+    }
+    // A raised error rolls the whole sale back, so the next function may try.
+    if (!isMissingFunction(atomic) && !isBrokenFunction(atomic.error) && !stockRejected(atomic.error.message)) {
+      throw failure(atomic);
+    }
   }
   return firstKnown([
     ["complete_sale_instant", { ...base, p_idempotency_key: key, p_paid_amount: p.paid_amount, p_store_snapshot: p.store_snapshot, p_occurred_at: p.created_at }, true],

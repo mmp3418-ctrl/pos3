@@ -646,6 +646,25 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_pos_user_password: {
+        Args: {
+          p_target_id?: string;
+          p_user_id?: string;
+          p_actor_id?: string;
+          p_current_password?: string;
+          p_new_password: string;
+        };
+        Returns: Json;
+      };
+      reset_pos_user_password: {
+        Args: {
+          p_target_id?: string;
+          p_user_id?: string;
+          p_actor_id?: string;
+          p_new_password: string;
+        };
+        Returns: Json;
+      };
       upsert_store_settings_sync: {
         Args: { p_payload: Json };
         Returns: Json;

@@ -14,6 +14,7 @@ import {
 import { instanceScoped } from "@/lib/instance";
 import { ensureOnline, isOnline } from "@/lib/offline/connectivity";
 import { scheduleBackgroundSync } from "@/lib/offline/durable/background-sync";
+import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { isBackingOff, nextRetry } from "@/lib/offline/durable/backoff";
 import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
 import { forgetSettingsRow } from "@/lib/offline/reader";
@@ -400,6 +401,7 @@ export function saveStoreAndAdminDualWrite({
       payload: { ...pending },
       idempotency_key: record.sync?.idempotency_key ?? outboxId,
     });
+    kickOutboxFlush();
     if (!isOnline()) {
       const dbError = "الجهاز غير متصل. الإعدادات محفوظة محليًا وستُرسل عند عودة الاتصال.";
       await markExtraOutbox(outboxId, "pending", dbError);

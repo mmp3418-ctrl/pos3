@@ -287,9 +287,6 @@ function planSale(log: EffectLog, ctx: PlanContext, p: OperationPayloads["sale_c
     if (product.is_active === false) {
       reject(`لا يمكن بيع صنف غير نشط: ${product.name}`);
     }
-    if (fixed(product.stock_qty) < line.qty) {
-      reject(`المخزون غير كافٍ للصنف: ${product.name}`);
-    }
     if (ctx.actor.role !== "admin" && fixed(product.sale_price) !== line.price) {
       reject(`تغيّر سعر الصنف: ${product.name}. أعد إضافته إلى السلة.`);
     }

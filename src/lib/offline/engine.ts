@@ -2,6 +2,7 @@ import { readPosSession } from "@/lib/auth/pos-session";
 import { instanceScoped } from "@/lib/instance";
 import { isBrowserOffline, pingSupabaseReachability } from "@/lib/offline/connectivity";
 import { scheduleBackgroundSync } from "@/lib/offline/durable/background-sync";
+import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { newId } from "@/lib/offline/durable/id";
 import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
 import { withSyncKeys } from "@/lib/offline/durable/snapshot";
@@ -403,6 +404,7 @@ export async function submitOperation(build: Build, options?: { id?: string; sta
   if (!isBrowserOffline()) {
     void flushQueue({ force: true });
   }
+  kickOutboxFlush();
   if (isUnsynced(item)) {
     void scheduleBackgroundSync();
     announce([item]);

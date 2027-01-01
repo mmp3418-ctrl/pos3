@@ -2,14 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { RefreshCw, ShoppingBag } from "lucide-react";
+import { ShoppingBag } from "lucide-react";
 
 import { Icon } from "@/components/ui/Icon";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { BarcodeField } from "@/components/pos/BarcodeField";
 import { CartPanel } from "@/components/pos/CartPanel";
-import { PinnedEditor } from "@/components/pos/PinnedEditor";
-import { PinnedRail } from "@/components/pos/PinnedRail";
 import { ProductCatalog } from "@/components/pos/ProductCatalog";
 import { ShiftGate, type OpenShift } from "@/components/pos/ShiftGate";
 import { SplitBillSheet } from "@/components/pos/SplitBillSheet";
@@ -17,6 +15,8 @@ import { ThermalReceipt } from "@/components/pos/ThermalReceipt";
 import { formatCurrency } from "@/lib/format";
 import { startHidScannerListener, startSerialScanner } from "@/lib/hardware/barcodeScanner";
 import { openCashDrawer } from "@/lib/hardware/cashDrawer";
+import { printThermalReceiptSilent } from "@/lib/hardware/printerManager";
+import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import {
   getCurrencyScale,
   majorToMinor,
@@ -63,7 +63,6 @@ import type {
 } from "@/lib/pos/types";
 import { createClient } from "@/lib/supabase/client";
 import { normalizeBarcodeInput } from "@/lib/utils";
-import { usePinnedItems } from "@/lib/pos/use-pinned-items";
 import { useAppSync, useDomainSync } from "@/providers/AppSyncProvider";
 import { useHardware } from "@/providers/HardwareProvider";
 import { useOfflineSync } from "@/providers/OfflineSyncProvider";
@@ -161,10 +160,7 @@ export function PosWorkspace({
   const [checkoutPending, setCheckoutPending] = useState(false);
   const [receipt, setReceipt] = useState<CompletedReceipt | null>(null);
   const [lastReceiptReady, setLastReceiptReady] = useState(false);
-  const [reprintLast, setReprintLast] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
-  const [pinnedEditorOpen, setPinnedEditorOpen] = useState(false);
-  const pinned = usePinnedItems();
   const [splitOpen, setSplitOpen] = useState(false);
   const [hardwareMessage, setHardwareMessage] = useState<string | null>(null);
   const checkoutLock = useRef(false);
@@ -173,10 +169,6 @@ export function PosWorkspace({
   const sync = useOfflineSync();
   const offlineCount = sync.items.filter((item) => item.kind === "sale_complete").length + sync.legacySales;
   const offlineError = sync.items.find((item) => item.kind === "sale_complete" && item.error)?.error ?? null;
-
-  const stockByProductId = useMemo(() => {
-    return Object.fromEntries(products.map((product) => [product.id, product.stock_qty]));
-  }, [products]);
 
   const subtotalMinor = useMemo(() => sumCartSubtotal(items), [items]);
   const discountResolved = useMemo(
@@ -295,19 +287,9 @@ export function PosWorkspace({
       return;
     }
 
-    if (product.stock_qty <= 0) {
-      setBarcodeFeedback(`الصنف غير متوفر في المخزون: ${product.name}`);
-      return;
-    }
-
     setItems((current) => {
       const existing = current.find((item) => item.product_id === product.id);
       if (existing) {
-        if (existing.qty + 1 > product.stock_qty) {
-          setBarcodeFeedback(`الكمية المطلوبة تتجاوز المخزون المتاح: ${product.name}`);
-          return current;
-        }
-
         setBarcodeFeedback(null);
         return current.map((item) =>
           item.product_id === product.id ? { ...item, qty: item.qty + 1 } : item,
@@ -405,7 +387,7 @@ export function PosWorkspace({
 
     for (const item of cart.items) {
       const product = products.find((entry) => entry.id === item.product_id);
-      if (!product || product.stock_qty <= 0) {
+      if (!product) {
         continue;
       }
 
@@ -414,7 +396,7 @@ export function PosWorkspace({
         name: product.name,
         barcode: product.barcode,
         unit_price_minor: product.sale_price_minor,
-        qty: Math.min(item.qty, Math.floor(product.stock_qty)),
+        qty: item.qty,
       });
     }
 
@@ -423,7 +405,7 @@ export function PosWorkspace({
     setCheckoutError(
       restoredItems.length === cart.items.length
         ? null
-        : "بعض أصناف السلة المعلّقة لم تعد متاحة وتم تعديلها حسب المخزون الحالي.",
+        : "بعض أصناف السلة المعلّقة لم تعد متاحة وتم حذفها.",
     );
   }
 
@@ -452,10 +434,23 @@ export function PosWorkspace({
 
   useDomainSync(["products", "categories", "customers", "settings"], refreshCatalog);
 
-  function openDrawer() {
+  function openDrawer(options?: { silent?: boolean }) {
     void openCashDrawer().then((result) => {
-      setHardwareMessage(result.message);
+      if (options?.silent) {
+        return;
+      }
+      setHardwareMessage(result.ok ? result.message : null);
     });
+  }
+
+  function printReceiptSilently(next: CompletedReceipt) {
+    const lines = [
+      liveStore.store_name,
+      next.invoice_number,
+      ...next.items.map((item) => `${item.name} × ${item.qty}`),
+      String(next.total_minor),
+    ];
+    void printThermalReceiptSilent(lines);
   }
 
   useEffect(() => {
@@ -605,19 +600,18 @@ export function PosWorkspace({
         return;
       }
 
-      setReceipt(localReceipt);
       saveLastReceipt({ receipt: localReceipt, store: liveStore });
       setLastReceiptReady(true);
+      printReceiptSilently(localReceipt);
+      kickOutboxFlush();
       setProducts((current) =>
         current.map((product) => {
           const sold = items.find((item) => item.product_id === product.id);
-          return sold
-            ? { ...product, stock_qty: Math.max(0, product.stock_qty - sold.qty) }
-            : product;
+          return sold ? { ...product, stock_qty: product.stock_qty - sold.qty } : product;
         }),
       );
       if (openDrawerAfter) {
-        openDrawer();
+        openDrawer({ silent: true });
       }
       resetSaleFields();
     }
@@ -680,16 +674,23 @@ export function PosWorkspace({
         store_snapshot: identitySnapshot,
         ...(local?.pending ? { pending_sync: true } : {}),
       };
-      setReceipt(completed);
       saveLastReceipt({ receipt: completed, store: liveStore });
       setLastReceiptReady(true);
+      printReceiptSilently(completed);
+      kickOutboxFlush();
+      setProducts((current) =>
+        current.map((product) => {
+          const sold = items.find((item) => item.product_id === product.id);
+          return sold ? { ...product, stock_qty: product.stock_qty - sold.qty } : product;
+        }),
+      );
 
       if (openDrawerAfter) {
-        openDrawer();
+        openDrawer({ silent: true });
       }
 
       resetSaleFields();
-      await refreshCatalog();
+      void refreshCatalog();
     } catch (checkoutFailure: unknown) {
       const message =
         checkoutFailure instanceof Error
@@ -725,7 +726,6 @@ export function PosWorkspace({
       checkoutPending={checkoutPending}
       error={checkoutError ?? (totalsResult.ok ? null : totalsResult.error)}
       priceWarning={priceWarning}
-      stockByProductId={stockByProductId}
       hasLastReceipt={lastReceiptReady}
       onIncrease={(productId) => {
         const product = products.find((entry) => entry.id === productId);
@@ -778,7 +778,7 @@ export function PosWorkspace({
           return;
         }
         setReceipt(last.receipt);
-        setReprintLast(true);
+        printReceiptSilently(last.receipt);
       }}
       onResume={(cartId) => {
         const selected = heldCarts.find((cart) => cart.id === cartId);
@@ -819,34 +819,31 @@ export function PosWorkspace({
         onReadyChange={handleShiftReady}
       />
 
-      <div className="pos-workspace flex flex-col gap-5 lg:h-[calc(100dvh-7.5rem)] lg:min-h-[38rem]">
+      <div className="pos-workspace flex min-w-0 flex-col gap-5 overflow-x-clip lg:h-[calc(100dvh-7.5rem)] lg:min-h-[38rem]">
         <PageHeader
           title="نقطة البيع"
           description={shift ? undefined : shiftReady ? "افتح وردية للمتابعة." : undefined}
           action={
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {hardwareMessage ? (
-                <p role="status" className="text-sm text-zinc-500">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              {hardwareMessage &&
+              !/تعذر الإرسال المباشر للطابعة|تعذر فتح الدرج/.test(hardwareMessage) ? (
+                <p role="status" className="min-w-0 text-sm text-zinc-700">
                   {hardwareMessage}
                 </p>
               ) : null}
               {offlineCount > 0 ? (
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
                   <p role="status" className="text-sm text-zinc-900 tabular-nums font-medium">
-                    {sync.syncing
-                      ? "جارٍ مزامنة الفواتير المحفوظة محليًا."
-                      : `فواتير بانتظار المزامنة: ${offlineCount}${offlineError ? ` · ${offlineError}` : ""}`}
+                    {`فواتير بانتظار المزامنة: ${offlineCount}${offlineError ? ` · ${offlineError}` : ""}`}
                   </p>
                   {sync.online ? (
                     <button
                       type="button"
-                      disabled={sync.syncing}
                       onClick={() => {
                         void sync.syncNow();
                       }}
                       className="btn-secondary"
                     >
-                      <Icon icon={RefreshCw} />
                       مزامنة الآن
                     </button>
                   ) : null}
@@ -856,44 +853,29 @@ export function PosWorkspace({
           }
         />
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:items-stretch">
-          <PinnedRail
-            items={pinned.items}
-            products={products}
+        <div className="grid min-h-0 min-w-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(26rem,32rem)]">
+          <ProductCatalog
+            barcodeField={
+              <BarcodeField
+                value={barcode}
+                disabled={workspaceDisabled}
+                feedback={barcodeFeedback}
+                onChange={setBarcode}
+                onScan={handleScan}
+              />
+            }
+            categories={liveCategories}
+            products={filteredProducts}
+            selectedCategoryId={categoryId}
+            search={search}
             currency={liveStore.currency_code}
             locale={liveStore.locale}
-            lowStockThreshold={storeSettings.low_stock_threshold}
             disabled={workspaceDisabled}
-            onAdd={addProduct}
-            onEdit={() => setPinnedEditorOpen(true)}
+            onCategoryChange={setCategoryId}
+            onSearchChange={setSearch}
+            onAddProduct={addProduct}
           />
-          <div className="grid min-h-0 min-w-0 flex-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(25rem,1fr)] lg:grid-rows-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_minmax(28rem,34rem)]">
-            <ProductCatalog
-              barcodeField={
-                <BarcodeField
-                  value={barcode}
-                  disabled={workspaceDisabled}
-                  feedback={barcodeFeedback}
-                  onChange={setBarcode}
-                  onScan={handleScan}
-                />
-              }
-              categories={liveCategories}
-              products={filteredProducts}
-              selectedCategoryId={categoryId}
-              search={search}
-              currency={liveStore.currency_code}
-              locale={liveStore.locale}
-              disabled={workspaceDisabled}
-              onCategoryChange={setCategoryId}
-              onSearchChange={setSearch}
-              onAddProduct={addProduct}
-              pinnedIds={pinned.pinnedIds}
-              onTogglePin={pinned.toggle}
-              pinNotice={pinned.notice}
-            />
-            <div className="hidden min-h-0 lg:flex">{renderCart()}</div>
-          </div>
+          <div className="hidden min-h-0 min-w-0 lg:flex">{renderCart()}</div>
         </div>
       </div>
 
@@ -934,16 +916,6 @@ export function PosWorkspace({
         </div>
       ) : null}
 
-      <PinnedEditor
-        open={pinnedEditorOpen}
-        products={products}
-        items={pinned.items}
-        notice={pinned.notice}
-        onClose={() => setPinnedEditorOpen(false)}
-        onToggle={pinned.toggle}
-        onMove={pinned.move}
-      />
-
       <SplitBillSheet
         key={splitOpen ? `split-${totals.totalMinor}` : "split-closed"}
         open={splitOpen}
@@ -961,10 +933,9 @@ export function PosWorkspace({
         <ThermalReceipt
           store={liveStore}
           receipt={receipt}
-          autoPrint={storeSettings.auto_print_receipt || reprintLast}
+          autoPrint={false}
           onNewSale={() => {
             setReceipt(null);
-            setReprintLast(false);
             resetSaleFields();
             focusBarcodeField();
           }}

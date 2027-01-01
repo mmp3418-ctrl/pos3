@@ -187,7 +187,7 @@ export function PrintPreview({
   return createPortal(
     <div
       dir="rtl"
-      className="print-layer fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-backdrop p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
+      className="print-layer fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-backdrop p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
     >
       <div
         role="dialog"

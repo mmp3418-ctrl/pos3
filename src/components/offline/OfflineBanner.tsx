@@ -8,9 +8,8 @@ import { useOfflineSync } from "@/providers/OfflineSyncProvider";
 
 /** Tells the user the app is working from this device without blocking any screen. */
 export function OfflineBanner() {
-  const { online, pending, syncing, syncNow } = useOfflineSync();
+  const { online, pending, syncNow } = useOfflineSync();
   const [dismissed, setDismissed] = useState(false);
-  const [checking, setChecking] = useState(false);
 
   if (online && dismissed) {
     setDismissed(false);
@@ -20,15 +19,8 @@ export function OfflineBanner() {
   }
 
   async function retry() {
-    setChecking(true);
-    try {
-      await syncNow();
-    } finally {
-      setChecking(false);
-    }
+    await syncNow();
   }
-
-  const busy = checking || syncing;
 
   return (
     <div
@@ -41,9 +33,9 @@ export function OfflineBanner() {
         {pending > 0 ? <span className="ms-2 font-medium tabular-nums">بالانتظار: {pending}</span> : null}
       </p>
       <div className="flex items-center gap-1">
-        <button type="button" disabled={busy} onClick={() => void retry()} className="btn-ghost btn-row">
-          <Icon icon={RefreshCw} size="sm" className={busy ? "animate-spin motion-reduce:animate-none" : undefined} />
-          {busy ? "جارٍ التحقق..." : "إعادة الاتصال"}
+        <button type="button" onClick={() => void retry()} className="btn-ghost btn-row">
+          <Icon icon={RefreshCw} size="sm" />
+          إعادة الاتصال
         </button>
         <button type="button" aria-label="إخفاء تنبيه انقطاع الاتصال" className="btn-icon" onClick={() => setDismissed(true)}>
           <Icon icon={X} size="sm" />

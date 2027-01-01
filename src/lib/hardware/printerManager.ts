@@ -71,6 +71,21 @@ export async function printThermalReceipt(lines: string[]): Promise<HardwareActi
   };
 }
 
+/** Sends the receipt to the paired printer only. Checkout never opens the browser print dialog. */
+export async function printThermalReceiptSilent(lines: string[]): Promise<void> {
+  try {
+    if (!ENABLE_REAL_PRINTING) {
+      appendHardwareLog("الطباعة الصامتة: الإرسال الحقيقي معطّل في هذا النشر.");
+      return;
+    }
+    const sent = await sendBytesToRole("thermal_80mm", buildEscPosReceipt(lines));
+    appendHardwareLog(sent ? "أُرسل الإيصال إلى جسر الطباعة في الخلفية." : "تعذر إرسال الإيصال الصامت إلى الطابعة.");
+  } catch (error) {
+    console.warn("silent receipt print failed", error);
+    appendHardwareLog("تعذر إرسال الإيصال الصامت إلى الطابعة.");
+  }
+}
+
 export async function printBarcodeLabel(input: {
   name: string;
   barcode: string;

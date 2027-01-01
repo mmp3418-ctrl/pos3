@@ -23,6 +23,7 @@ export {
   printBarcodeLabel,
   printLargeDocument,
   printThermalReceipt,
+  printThermalReceiptSilent,
   setPrintProfile,
 } from "./printerManager";
 export {

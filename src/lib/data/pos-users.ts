@@ -47,13 +47,16 @@ export function isMissingFunction(error: RpcError | null): boolean {
   return isMissingLoginFunction(error);
 }
 
-function describeRpcError(scope: string, error: RpcError, fallback: string): string {
+function describeRpcError(scope: string, error: RpcError, fallback: string, login = false): string {
   console.warn(`${scope} failed`, error.code || "network", error.message || "");
   if (isSchemaCacheReloading(error)) {
     return withLoginDiagnostics(NETWORK_ERROR, error);
   }
-  if (isMissingFunction(error)) {
+  if (login && isMissingFunction(error)) {
     return withLoginDiagnostics(MISSING_FUNCTION_ERROR, error);
+  }
+  if (isMissingFunction(error)) {
+    return withLoginDiagnostics(fallback, error);
   }
   const described = error.code ? fallback : NETWORK_ERROR;
   return withLoginDiagnostics(described, error);
@@ -64,9 +67,10 @@ function readEnvelope(
   scope: string,
   result: { data: unknown; error: RpcError | null },
   fallback: string,
+  login = false,
 ): Envelope {
   if (result.error) {
-    const described = describeRpcError(scope, result.error, fallback);
+    const described = describeRpcError(scope, result.error, fallback, login);
     return { ok: false, error: described === fallback ? describeAuthError(result.error.message, fallback) : described };
   }
   return readAuthEnvelope(result.data, fallback);
@@ -146,7 +150,7 @@ export async function authenticatePosUser(
       continue;
     }
 
-    const outcome = readEnvelope(name, result, "اسم المستخدم أو كلمة المرور غير صحيحة.");
+    const outcome = readEnvelope(name, result, "اسم المستخدم أو كلمة المرور غير صحيحة.", true);
     if (!outcome.ok) {
       if (isUnreachable(result)) {
         return { ok: false, error: withLoginDiagnostics(NETWORK_ERROR, result.error), unreachable: true };
@@ -186,9 +190,16 @@ function mapUserRows(rows: unknown[]): StoreUserRow[] {
 export async function listPosUsers(
   db: AppDb,
 ): Promise<{ ok: true; users: StoreUserRow[] } | Failure> {
-  const response = await retrySchemaReload(
-    () => db.rpc("list_pos_users").abortSignal(AbortSignal.timeout(LIST_TIMEOUT_MS)) as PromiseLike<RpcResult>,
-  );
+  const names = ["list_pos_users", "list_users", "pos_list_users"] as const;
+  let response: RpcResult = { data: null, error: { code: "PGRST202", message: "Could not find the function" }, status: 404 };
+  for (const name of names) {
+    response = await retrySchemaReload(
+      () => asUntyped(db).rpc(name).abortSignal(AbortSignal.timeout(LIST_TIMEOUT_MS)) as PromiseLike<RpcResult>,
+    );
+    if (!response.error || !isMissingFunction(response.error)) {
+      break;
+    }
+  }
   const { data, error } = response;
   if (error && isMissingFunction(error)) {
     const listed = await readPosUsersFromTable(db);
@@ -253,21 +264,32 @@ export async function createPosUser(
     return { ok: false, error: invalid };
   }
 
-  const result = await db
-    .rpc("create_pos_user", {
-      p_username: normalizeUsername(input.username),
-      p_password: input.password,
-      p_full_name: cleanFullName(input.fullName),
-      p_role: input.role,
-      p_permissions: normalizePermissions(input.permissions, input.role),
-    })
-    .abortSignal(timeout());
-  const outcome = readEnvelope("create_pos_user", result, "تعذر إنشاء المستخدم.");
-  if (!outcome.ok) {
-    return outcome;
+  const args = {
+    p_username: normalizeUsername(input.username),
+    p_password: input.password,
+    p_full_name: cleanFullName(input.fullName),
+    p_role: input.role,
+    p_permissions: normalizePermissions(input.permissions, input.role),
+  };
+  const names = ["create_pos_user", "create_user", "pos_create_user"] as const;
+  let lastMissing: RpcResult | null = null;
+  for (const name of names) {
+    const result = await asUntyped(db).rpc(name, args).abortSignal(timeout()) as RpcResult;
+    if (result.error && isMissingFunction(result.error)) {
+      lastMissing = result;
+      continue;
+    }
+    const outcome = readEnvelope(name, result, "تعذر إنشاء المستخدم.");
+    if (!outcome.ok) {
+      return outcome;
+    }
+    const { id } = envelopeUser(outcome.body);
+    return { ok: true, id: typeof id === "string" ? id : "" };
   }
-  const { id } = envelopeUser(outcome.body);
-  return { ok: true, id: typeof id === "string" ? id : "" };
+  return {
+    ok: false,
+    error: describeRpcError("create_pos_user", lastMissing?.error ?? { message: "missing" }, "تعذر إنشاء المستخدم. دالة إنشاء الحساب غير متاحة في قاعدة البيانات."),
+  };
 }
 
 export async function updatePosUser(
@@ -301,16 +323,128 @@ export async function updatePosUser(
     return { ok: false, error: invalid };
   }
 
-  const args: UpdateArgs = { p_target_id: input.userId, p_actor_id: input.actorId };
-  if (input.fullName !== undefined) args.p_full_name = cleanFullName(input.fullName);
-  if (input.role !== undefined) args.p_role = input.role;
-  if (input.isActive !== undefined) args.p_is_active = input.isActive;
-  if (input.permissions !== undefined) {
-    args.p_permissions = normalizePermissions(input.permissions, input.role ?? "cashier");
-  }
-  if (input.newPassword !== undefined) args.p_new_password = input.newPassword;
+  const hasProfileChange =
+    input.fullName !== undefined ||
+    input.role !== undefined ||
+    input.isActive !== undefined ||
+    input.permissions !== undefined;
 
-  const result = await db.rpc("update_pos_user", args).abortSignal(timeout());
-  const outcome = readEnvelope("update_pos_user", result, "تعذر حفظ بيانات المستخدم.");
+  if (hasProfileChange) {
+    const args: UpdateArgs = { p_target_id: input.userId, p_actor_id: input.actorId };
+    if (input.fullName !== undefined) args.p_full_name = cleanFullName(input.fullName);
+    if (input.role !== undefined) args.p_role = input.role;
+    if (input.isActive !== undefined) args.p_is_active = input.isActive;
+    if (input.permissions !== undefined) {
+      args.p_permissions = normalizePermissions(input.permissions, input.role ?? "cashier");
+    }
+    const names = ["update_pos_user", "pos_update_user"] as const;
+    let updated = false;
+    let lastMissing: RpcResult | null = null;
+    for (const name of names) {
+      const result = (await asUntyped(db).rpc(name, args).abortSignal(timeout())) as RpcResult;
+      if (result.error && isMissingFunction(result.error)) {
+        lastMissing = result;
+        continue;
+      }
+      const outcome = readEnvelope(name, result, "تعذر حفظ بيانات المستخدم.");
+      if (!outcome.ok) {
+        return outcome;
+      }
+      updated = true;
+      break;
+    }
+    if (!updated) {
+      const table = await asUntyped(db)
+        .from("pos_users")
+        .update({
+          ...(input.fullName !== undefined ? { full_name: cleanFullName(input.fullName) } : {}),
+          ...(input.role !== undefined ? { role: input.role } : {}),
+          ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
+          ...(input.permissions !== undefined
+            ? { permissions: normalizePermissions(input.permissions, input.role ?? "cashier") }
+            : {}),
+        })
+        .eq("id", input.userId)
+        .abortSignal(timeout());
+      if (table.error) {
+        return {
+          ok: false,
+          error: describeRpcError(
+            "update_pos_user",
+            table.error,
+            lastMissing ? "تعذر حفظ بيانات المستخدم." : "تعذر حفظ بيانات المستخدم.",
+          ),
+        };
+      }
+    }
+  }
+
+  if (input.newPassword !== undefined) {
+    const passwordResult = await setPosUserPassword(db, {
+      actorId: input.actorId,
+      userId: input.userId,
+      newPassword: input.newPassword,
+    });
+    if (!passwordResult.ok) {
+      return passwordResult;
+    }
+  }
+
+  return { ok: true };
+}
+
+async function setPosUserPassword(
+  db: AppDb,
+  input: { actorId: string; userId: string; newPassword: string },
+): Promise<{ ok: true } | Failure> {
+  const reset = input.actorId !== input.userId;
+  const names = reset
+    ? (["reset_pos_user_password", "change_pos_user_password"] as const)
+    : (["change_pos_user_password", "reset_pos_user_password"] as const);
+  const argSets: Array<Record<string, string>> = [
+    { p_target_id: input.userId, p_actor_id: input.actorId, p_new_password: input.newPassword },
+    { p_user_id: input.userId, p_actor_id: input.actorId, p_new_password: input.newPassword },
+    { p_target_id: input.userId, p_new_password: input.newPassword },
+  ];
+  let lastMissing: RpcResult | null = null;
+  for (const name of names) {
+    for (const args of argSets) {
+      const result = (await asUntyped(db).rpc(name, args).abortSignal(timeout())) as RpcResult;
+      if (result.error && isMissingFunction(result.error)) {
+        lastMissing = result;
+        break;
+      }
+      if (result.error && /could not find|PGRST202|unknown|argument|parameter/i.test(`${result.error.code} ${result.error.message}`)) {
+        continue;
+      }
+      const outcome = readEnvelope(name, result, "تعذر تغيير كلمة المرور.");
+      if (outcome.ok) {
+        return { ok: true };
+      }
+      if (result.error) {
+        return outcome;
+      }
+      return outcome;
+    }
+  }
+
+  const fallback = await db
+    .rpc("update_pos_user", {
+      p_target_id: input.userId,
+      p_actor_id: input.actorId,
+      p_new_password: input.newPassword,
+    })
+    .abortSignal(timeout());
+  if (fallback.error && isMissingFunction(fallback.error)) {
+    return {
+      ok: false,
+      error: describeRpcError(
+        "reset_pos_user_password",
+        lastMissing?.error ?? fallback.error,
+        "تعذر تغيير كلمة المرور. دالة كلمة المرور غير متاحة في قاعدة البيانات.",
+      ),
+    };
+  }
+  const outcome = readEnvelope("update_pos_user", fallback, "تعذر تغيير كلمة المرور.");
   return outcome.ok ? { ok: true } : outcome;
 }
