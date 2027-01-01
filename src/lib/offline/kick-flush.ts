@@ -13,5 +13,5 @@ export function kickOutboxFlush(): void {
     void import("@/lib/offline/reconnect-sync")
       .then(({ flushEverything }) => flushEverything({ force: true }))
       .catch((error: unknown) => console.warn("outbox flush failed", error));
-  }, 40);
+  }, 150);
 }

@@ -68,22 +68,22 @@ function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) 
       {failed && !confirming ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary" disabled={busy || !online} onClick={() => void run(retry)}>
-            {busy ? "جارٍ الإرسال..." : "إعادة المحاولة"}
+            إعادة المحاولة
           </button>
           <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming(true)}>
-            حذف من الجهاز
+            تخطي
           </button>
         </div>
       ) : null}
       {confirming ? (
         <div className="space-y-2">
           <p className="text-sm text-zinc-900">
-            ستُحذف هذه العملية من الجهاز ويُلغى أثرها المحلي
-            {dependents > 0 ? `، ومعها ${dependents} من العمليات المرتبطة بها` : ""}. هل تريد المتابعة؟
+            سيتم تخطي هذه العملية الفاشلة حتى لا توقف المبيعات والورديات التالية
+            {dependents > 0 ? `، ومعها ${dependents} من العمليات المرتبطة بسجل أنشأته` : ""}. هل تريد المتابعة؟
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary text-danger" disabled={busy} onClick={() => void run(discard)}>
-              تأكيد الحذف
+              تأكيد التخطي
             </button>
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => setConfirming(false)}>
               إلغاء

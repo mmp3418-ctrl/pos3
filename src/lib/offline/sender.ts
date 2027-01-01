@@ -3,7 +3,7 @@ import { adaptColumns } from "@/lib/offline/columns";
 import { remapItem } from "@/lib/offline/ids";
 import type { OperationPayloads, SyncItem } from "@/lib/offline/operations";
 import type { Outcome } from "@/lib/offline/queue";
-import { asFields, compactShiftArgs, confirmsWrite, isBrokenFunction, isDuplicateAnswer, rpcBody, rpcRejection, saleAnswer, salePayload, saleStatus, shiftAnswer } from "@/lib/offline/rpc-contracts";
+import { asFields, compactShiftArgs, confirmsWrite, isBrokenFunction, isDuplicateAnswer, rpcBody, rpcRejection, saleAnswer, salePayload, saleStatus, saleTotals, shiftAnswer } from "@/lib/offline/rpc-contracts";
 import { deadline, describeRemoteError, isMissingFunction, isTransient, mayHaveApplied, observe, type RemoteResponse } from "@/lib/offline/remote";
 import type { MirrorMeta } from "@/lib/offline/store";
 import type { MirroredTable } from "@/lib/offline/tables";
@@ -148,9 +148,65 @@ async function update(table: MirroredTable, id: string, fields: Fields): Promise
 
 const CODES = { barcode: "هذا الباركود مستخدم لصنف آخر.", sku: "رمز الصنف (SKU) مستخدم لصنف آخر." } as const;
 
+function stripEmptyForeignKeys(fields: Fields): Fields {
+  const next = { ...fields };
+  for (const key of ["category_id", "customer_id", "supplier_id", "shift_id"]) {
+    if (next[key] === "" || next[key] === undefined || (key === "category_id" && next[key] === null)) {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
+async function tryProductRpc(id: string, fields: Fields, openingStock?: string): Promise<boolean> {
+  const payload = stripEmptyForeignKeys({ id, ...fields, ...(openingStock !== undefined ? { opening_stock: openingStock, stock_qty: openingStock } : {}) });
+  const candidates: Array<[string, Fields]> = [
+    ["save_product", { p_payload: payload }],
+    ["upsert_product", { p_payload: payload }],
+    ["save_product", payload],
+    ["upsert_product", { p_id: id, ...payload }],
+  ];
+  for (const [name, args] of candidates) {
+    const response = await rpc(name, args);
+    if (!response.error) {
+      accepted(response.data);
+      return true;
+    }
+    if (!isMissingFunction(response) && !isBrokenFunction(response.error)) {
+      throw failure(response);
+    }
+  }
+  return false;
+}
+
+async function upsertProductRow(id: string, fields: Fields, openingStock?: string): Promise<void> {
+  const row = stripEmptyForeignKeys({
+    ...fields,
+    id,
+    client_sync_id: id,
+    ...(openingStock !== undefined ? { stock_qty: openingStock } : {}),
+  });
+  if (await exists("products", id)) {
+    const { id: _id, client_sync_id: _key, ...patch } = row;
+    await update("products", id, patch);
+    return;
+  }
+  let response = await adaptive("products", row, (body) =>
+    db().from("products").upsert(body, { onConflict: "id" }).abortSignal(deadline()),
+  );
+  if (response.error?.code === "42P10") {
+    response = await adaptive("products", row, (body) =>
+      db().from("products").upsert(body, { onConflict: "client_sync_id" }).abortSignal(deadline()),
+    );
+  }
+  if (response.error && !(await exists("products", id))) {
+    throw failure(response);
+  }
+}
+
 /** Product fields with normalized codes. Fails when another product holds one of them. */
 async function productFields(id: string, fields: Fields): Promise<Fields> {
-  const next = { ...fields };
+  const next = stripEmptyForeignKeys(fields);
   for (const key of ["barcode", "sku"] as const) {
     if (fields[key] === undefined) {
       continue;
@@ -184,6 +240,30 @@ async function findRow(table: MirroredTable, id: string): Promise<Fields | null>
 
 const shiftOwner = (shift: Fields) => shift.cashier_id ?? shift.user_id ?? shift.opened_by ?? null;
 
+async function upsertShiftByClientKey(row: Fields): Promise<string> {
+  const key = typeof row.client_sync_id === "string" && row.client_sync_id ? row.client_sync_id : String(row.id ?? "");
+  const known = (typeof row.id === "string" ? await findRow("shifts", row.id) : null) ?? (key ? await findShiftByKey(key) : null);
+  if (known) {
+    if (!(row.status === "closed" && known.status === "closed")) {
+      const { id: _id, client_sync_id: _key, ...patch } = row;
+      await update("shifts", String(known.id), patch);
+    }
+    return String(known.id);
+  }
+  let response = await adaptive("shifts", row, (body) =>
+    db().from("shifts").upsert(body, { onConflict: "client_sync_id" }).abortSignal(deadline()),
+  );
+  if (response.error?.code === "42P10" || response.error?.code === "42703") {
+    response = await adaptive("shifts", row, (body) =>
+      db().from("shifts").upsert(body, { onConflict: "id" }).abortSignal(deadline()),
+    );
+  }
+  if (response.error && !(typeof row.id === "string" && (await findRow("shifts", row.id)))) {
+    throw failure(response);
+  }
+  return String(row.id ?? key);
+}
+
 async function findShiftByKey(key: string): Promise<Fields | null> {
   const response = await send<Fields[]>(db().from("shifts").select("*").eq("client_sync_id", key).limit(1).abortSignal(deadline()));
   if (response.error?.code === "42703") {
@@ -193,103 +273,6 @@ async function findShiftByKey(key: string): Promise<Fields | null> {
     throw failure(response);
   }
   return response.data?.[0] ?? null;
-}
-
-/**
- * Opens a shift where the app's own upsert_shift_sync is absent. The compact
- * schema's function rewrites a shift it already knows and hands back any open
- * shift, so it is called only for a new shift and its answer is checked.
- */
-async function openShiftLegacy(p: OperationPayloads["shift_open"]): Promise<string> {
-  const known = (await findRow("shifts", p.id)) ?? (await findShiftByKey(p.id));
-  if (known) {
-    return String(known.id);
-  }
-  const open = (await must<Fields[]>(db().from("shifts").select("*").eq("status", "open").limit(200).abortSignal(deadline()))) ?? [];
-  const mine = open.find((s) => shiftOwner(s) === p.user_id);
-  if (mine) {
-    return String(mine.id);
-  }
-  if (open.length === 0) {
-    const answer = await rpc("upsert_shift_sync", compactShiftArgs({ clientSyncId: p.id, owner: p.user_id, status: "open", openingCash: p.opening_cash }));
-    if (answer.error && !isMissingFunction(answer) && !isBrokenFunction(answer.error)) {
-      throw failure(answer);
-    }
-    if (!answer.error) {
-      accepted(answer.data);
-      const id = shiftAnswer(answer.data);
-      const shift = (id ? await findRow("shifts", id) : null) ?? (await findShiftByKey(p.id));
-      if (shift && shiftOwner(shift) === p.user_id) {
-        return String(shift.id);
-      }
-      if (shift && shiftOwner(shift) === null && shift.client_sync_id === p.id) {
-        await update("shifts", String(shift.id), { opened_by: p.user_id });
-        return String(shift.id);
-      }
-    }
-  }
-  const row: Fields = { id: p.id, client_sync_id: p.id, cashier_id: p.user_id, status: "open", opening_cash: p.opening_cash, opened_at: p.opened_at };
-  let response = await adaptive("shifts", row, (body) => db().from("shifts").insert(body).abortSignal(deadline()));
-  if (response.error?.code === "23502" && /opened_by/.test(response.error.message ?? "")) {
-    response = await adaptive("shifts", { ...row, opened_by: p.user_id }, (body) => db().from("shifts").insert(body).abortSignal(deadline()));
-  }
-  if (response.error && !(await findRow("shifts", p.id))) {
-    throw failure(response);
-  }
-  return p.id;
-}
-
-async function closeShiftLegacy(p: OperationPayloads["shift_close"], local: Fields): Promise<void> {
-  const shift = await findRow("shifts", p.id);
-  if (!shift) {
-    throw new Stop({ status: "failed", error: "الوردية غير موجودة في قاعدة البيانات." });
-  }
-  if (shift.status === "closed") {
-    return;
-  }
-  const compact = "opened_by" in shift && !("cashier_id" in shift);
-  // Given an unknown key, the compact schema's function would insert another shift.
-  if (compact && typeof shift.client_sync_id === "string" && shift.client_sync_id && typeof shift.opened_by === "string") {
-    const answer = await rpc("upsert_shift_sync", compactShiftArgs({
-      clientSyncId: shift.client_sync_id, owner: shift.opened_by, status: "closed",
-      openingCash: shift.opening_cash, closingCash: p.closing_cash, notes: p.notes || shift.notes,
-    }));
-    if (answer.error && !isMissingFunction(answer) && !isBrokenFunction(answer.error)) {
-      throw failure(answer);
-    }
-    if (!answer.error) {
-      accepted(answer.data);
-      if ((await findRow("shifts", p.id))?.status === "closed") {
-        return;
-      }
-    }
-  }
-  for (const args of [{ p_shift_id: p.id, p_closing_cash: p.closing_cash, p_notes: p.notes }, { p_shift_id: p.id, p_actual_cash: p.closing_cash }]) {
-    const response = await rpc("close_shift", args);
-    if (!response.error) {
-      accepted(response.data);
-      return;
-    }
-    if (!isMissingFunction(response)) {
-      throw failure(response);
-    }
-  }
-  // Only the compact schema, which has no closing function, is written directly.
-  if (!compact) {
-    throw failure({ data: null, error: { code: "PGRST202" }, status: 404 });
-  }
-  const totals = Object.fromEntries(["expected_cash", "difference", "sales_total"].filter((key) => key in shift && local[key] != null).map((key) => [key, local[key]]));
-  const response = await adaptive(
-    "shifts",
-    { ...totals, status: "closed", closing_cash: p.closing_cash, closed_at: p.closed_at, ...(p.notes ? { notes: p.notes } : {}) },
-    (body) => db().from("shifts").update(body).eq("id", p.id).eq("status", "open").select("id").abortSignal(deadline()),
-  );
-  if (response.error) {
-    throw failure(response);
-  }
-  if ((!Array.isArray(response.data) || response.data.length === 0) && (await findRow("shifts", p.id))?.status !== "closed") {
-    throw new Stop({ status: "failed", error: "تعذر إغلاق الوردية في قاعدة البيانات." });
-  }
 }
 
 async function saleRow(id: string): Promise<Fields> {
@@ -360,12 +343,74 @@ async function recordSale(key: string, p: OperationPayloads["sale_complete"], ac
       throw failure(atomic);
     }
   }
-  return firstKnown([
-    ["complete_sale_instant", { ...base, p_idempotency_key: key, p_paid_amount: p.paid_amount, p_store_snapshot: p.store_snapshot, p_occurred_at: p.created_at }, true],
-    ["complete_sale_instant_keyed", { ...base, p_idempotency_key: key }, true],
-    ["complete_sale_instant", base, false],
-    ["complete_sale", { ...base, p_paid_amount: p.paid_amount }, false],
-  ]);
+  try {
+    return await firstKnown([
+      ["complete_sale_instant", { ...base, p_idempotency_key: key, p_paid_amount: p.paid_amount, p_store_snapshot: p.store_snapshot, p_occurred_at: p.created_at }, true],
+      ["complete_sale_instant_keyed", { ...base, p_idempotency_key: key }, true],
+      ["complete_sale_instant", base, false],
+      ["complete_sale", { ...base, p_paid_amount: p.paid_amount }, false],
+    ]);
+  } catch (error) {
+    if (!(error instanceof Stop) || error.outcome.status === "retry") {
+      throw error;
+    }
+    return upsertSaleByKey(key, p, actorId);
+  }
+}
+
+async function upsertSaleByKey(key: string, p: OperationPayloads["sale_complete"], actorId: string | null): Promise<Fields> {
+  const earlier = await recordedSale(key);
+  if (earlier) {
+    return { sale_id: earlier, duplicate: true };
+  }
+  const totals = saleTotals(p);
+  const row: Fields = {
+    id: p.id,
+    idempotency_key: key,
+    client_sync_id: key,
+    shift_id: p.shift_id,
+    customer_id: p.customer_id,
+    cashier_id: actorId,
+    discount: p.discount,
+    paid_amount: p.paid_amount,
+    payment_method: p.payment_method,
+    subtotal: totals.subtotal,
+    total: totals.total,
+    remaining_amount: "0",
+    status: "paid",
+    created_at: p.created_at,
+    store_snapshot: p.store_snapshot,
+  };
+  let response = await adaptive("sales", stripEmptyForeignKeys(row), (body) =>
+    db().from("sales").upsert(body, { onConflict: "idempotency_key" }).abortSignal(deadline()),
+  );
+  if (response.error?.code === "42P10" || response.error?.code === "42703") {
+    response = await adaptive("sales", stripEmptyForeignKeys(row), (body) =>
+      db().from("sales").upsert(body, { onConflict: "id" }).abortSignal(deadline()),
+    );
+  }
+  if (response.error && !(response.error.code === "23505" && (await recordedSale(key)))) {
+    throw failure(response);
+  }
+  const saleId = (await recordedSale(key)) ?? p.id;
+  for (const line of totals.items) {
+    const itemRow = {
+      id: `${p.id}:${line.product_id}`,
+      sale_id: saleId,
+      product_id: line.product_id,
+      qty: line.qty,
+      unit_price: line.unit_price,
+      line_total: line.line_total,
+      client_sync_id: `${key}:${line.product_id}`,
+    };
+    const inserted = await adaptive("sale_items", itemRow, (body) =>
+      db().from("sale_items").upsert(body, { onConflict: "id" }).abortSignal(deadline()),
+    );
+    if (inserted.error && inserted.error.code !== "23505") {
+      throw failure(inserted);
+    }
+  }
+  return { sale_id: saleId, duplicate: false };
 }
 
 async function completeSale(key: string, p: OperationPayloads["sale_complete"], actorId: string | null, repeated: boolean, full: boolean): Promise<Fields> {
@@ -437,7 +482,6 @@ async function dispatchFull(item: SyncItem): Promise<Sent> {
   const key = keyOf(item);
   const response = await rpc("sync_operation", { p_key: key, p_kind: item.kind, p_payload: { ...item.payload, idempotency_key: key, client_sync_id: item.client_sync_id || key } });
   if (response.error) {
-    // The function was there moments ago; the schema cache is likely reloading.
     if (isMissingFunction(response)) {
       throw new Stop({ status: "retry", error: RELOADING });
     }
@@ -459,7 +503,10 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
   switch (item.kind) {
     case "product_create": {
       const p = item.payload;
-      await insertOnce("products", p.id, { ...(await productFields(p.id, p.fields)), stock_qty: p.opening_stock });
+      const fields = await productFields(p.id, p.fields);
+      if (!(await tryProductRpc(p.id, fields, p.opening_stock))) {
+        await upsertProductRow(p.id, fields, p.opening_stock);
+      }
       if (fixed(p.opening_stock) > 0 && !(await exists("stock_movements", p.id))) {
         const response = await adaptive(
           "stock_movements",
@@ -472,9 +519,13 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
       }
       return synced({ id: p.id });
     }
-    case "product_update":
-      await update("products", item.payload.id, await productFields(item.payload.id, item.payload.fields));
+    case "product_update": {
+      const fields = await productFields(item.payload.id, item.payload.fields);
+      if (!(await tryProductRpc(item.payload.id, fields))) {
+        await upsertProductRow(item.payload.id, fields);
+      }
       return synced();
+    }
     case "category_create": {
       const p = item.payload;
       if (!(await exists("categories", p.id))) {
@@ -502,36 +553,83 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
     }
     case "shift_open": {
       const p = item.payload;
-      const response = await rpc("upsert_shift_sync", { p_client_sync_id: p.id, p_shift_id: p.id, p_status: "open", p_opening_cash: p.opening_cash, p_occurred_at: p.opened_at });
-      if (response.error && !isMissingFunction(response)) {
+      const attempts = [
+        compactShiftArgs({ clientSyncId: p.id, owner: p.user_id, status: "open", openingCash: p.opening_cash }),
+        { p_client_sync_id: p.id, p_shift_id: p.id, p_status: "open", p_opening_cash: p.opening_cash, p_occurred_at: p.opened_at },
+      ];
+      let response = await rpc("upsert_shift_sync", attempts[0]);
+      if (response.error && (isMissingFunction(response) || isBrokenFunction(response.error))) {
+        response = await rpc("upsert_shift_sync", attempts[1]);
+      }
+      if (!response.error) {
+        const remoteId = shiftAnswer(accepted(response.data)) ?? p.id;
+        const remote = (await findRow("shifts", remoteId)) ?? (await findShiftByKey(p.id));
+        const owner = remote ? shiftOwner(remote) : null;
+        const ours = remote && (owner === p.user_id || remote.id === p.id || remote.client_sync_id === p.id);
+        if (ours && remote) {
+          if (owner == null) {
+            await update("shifts", String(remote.id), { opened_by: p.user_id, cashier_id: p.user_id });
+          }
+          return synced({ shift_id: String(remote.id) }, mapping(p.id, remote.id));
+        }
+        if (!remote) {
+          return synced({ shift_id: remoteId }, mapping(p.id, remoteId));
+        }
+      } else if (!isMissingFunction(response) && !isBrokenFunction(response.error)) {
         throw failure(response);
       }
-      if (full) {
-        if (response.error) {
-          throw new Stop({ status: "retry", error: RELOADING });
-        }
-        confirmed(response.data);
-      }
-      const id = response.error ? await openShiftLegacy(p) : (shiftAnswer(accepted(response.data)) ?? p.id);
+      const id = await upsertShiftByClientKey({
+        id: p.id,
+        client_sync_id: p.id,
+        cashier_id: p.user_id,
+        opened_by: p.user_id,
+        status: "open",
+        opening_cash: p.opening_cash,
+        opened_at: p.opened_at,
+      });
       return synced({ shift_id: id }, mapping(p.id, id));
     }
     case "shift_close": {
       const p = item.payload;
-      const response = await rpc("upsert_shift_sync", {
-        p_client_sync_id: p.client_sync_id, p_shift_id: p.id, p_status: "closed", p_opening_cash: p.opening_cash,
-        p_closing_cash: p.closing_cash, p_notes: p.notes, p_occurred_at: p.closed_at,
-      });
-      if (response.error) {
-        if (!isMissingFunction(response)) {
-          throw failure(response);
-        }
-        if (full) {
-          throw new Stop({ status: "retry", error: RELOADING });
-        }
-        await closeShiftLegacy(p, item.effects[0]?.set ?? {});
-        return synced({});
+      const currentShift = await findRow("shifts", p.id);
+      const closeKey = (typeof currentShift?.client_sync_id === "string" && currentShift.client_sync_id) || p.client_sync_id || p.id;
+      const attempts = [
+        compactShiftArgs({
+          clientSyncId: closeKey,
+          owner: p.user_id,
+          status: "closed",
+          openingCash: p.opening_cash,
+          closingCash: p.closing_cash,
+          notes: p.notes,
+        }),
+        {
+          p_client_sync_id: closeKey, p_shift_id: p.id, p_status: "closed", p_opening_cash: p.opening_cash,
+          p_closing_cash: p.closing_cash, p_notes: p.notes, p_occurred_at: p.closed_at,
+        },
+      ];
+      let response = await rpc("upsert_shift_sync", attempts[0]);
+      if (response.error && (isMissingFunction(response) || isBrokenFunction(response.error))) {
+        response = await rpc("upsert_shift_sync", attempts[1]);
       }
-      return synced(rpcBody(full ? confirmed(response.data) : accepted(response.data)));
+      if (!response.error) {
+        accepted(response.data);
+        const current = await findRow("shifts", p.id);
+        if (!current || current.status === "closed") {
+          return synced(rpcBody(response.data));
+        }
+      } else if (!isMissingFunction(response) && !isBrokenFunction(response.error)) {
+        throw failure(response);
+      }
+      await upsertShiftByClientKey({
+        id: p.id,
+        client_sync_id: closeKey,
+        status: "closed",
+        opening_cash: p.opening_cash,
+        closing_cash: p.closing_cash,
+        closed_at: p.closed_at,
+        notes: p.notes,
+      });
+      return synced({});
     }
     case "sale_complete": {
       const result = await completeSale(keyOf(item), item.payload, item.actor_id, item.attempts > 1, full);

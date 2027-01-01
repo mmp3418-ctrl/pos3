@@ -401,9 +401,6 @@ export async function submitOperation(build: Build, options?: { id?: string; sta
   void requestPersistentStorage();
 
   // Local commit already succeeded. Sync continues in the background so checkout, shifts, and forms stay usable offline.
-  if (!isBrowserOffline()) {
-    void flushQueue({ force: true });
-  }
   kickOutboxFlush();
   if (isUnsynced(item)) {
     void scheduleBackgroundSync();
@@ -419,7 +416,7 @@ export async function retryOperation(id: string): Promise<void> {
   if (isBrowserOffline()) {
     await pingSupabaseReachability();
   }
-  await flushQueue({ force: true });
+  kickOutboxFlush();
 }
 
 /** Retries every failed row without dropping the rest of the queue. */
@@ -432,10 +429,10 @@ export async function retryFailedOperations(): Promise<void> {
   if (isBrowserOffline()) {
     await pingSupabaseReachability();
   }
-  await flushQueue({ force: true });
+  kickOutboxFlush();
 }
 
-/** Removes a failed operation and those built on it, undoing their local effect. */
+/** Removes a failed operation and those built on records it created, undoing their local effect. */
 export async function discardOperation(id: string): Promise<void> {
   const dropped = await mutateState((state) => {
     const group = withDependents(state.queue, id);
@@ -447,5 +444,10 @@ export async function discardOperation(id: string): Promise<void> {
   });
   invalidateMirror(MIRRORED_TABLES);
   announce(dropped);
-  await flushQueue();
+  kickOutboxFlush();
+}
+
+/** Skips a failed row so later independent sales and shifts can flush. */
+export async function skipFailedOperation(id: string): Promise<void> {
+  await discardOperation(id);
 }

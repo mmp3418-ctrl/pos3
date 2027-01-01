@@ -144,6 +144,16 @@ test("the queue drains oldest first and holds dependents of a failure", async ()
   assert.deepEqual(withDependents([a, b, c], "a").map((i) => i.id), ["a", "b"]);
 });
 
+test("a failed product edit does not block later sales or shifts", async () => {
+  const tables = seed();
+  const product = run(tables, { kind: "product_update", payload: { id: "p1", fields: { name: "شاي أخضر" } } }, admin, "p");
+  const nextSale = run(tables, sale("s", 1, "10"), admin, "s");
+  const close = run(tables, { kind: "shift_close", payload: { id: "s1", client_sync_id: "s1", user_id: "u1", opening_cash: "100", closing_cash: "110", closed_at: NOW, notes: null } }, admin, "z");
+  const h = harness([product, nextSale, close], { p: { status: "failed", error: "x" } });
+  assert.deepEqual(await drainQueue([product, nextSale, close], h.handlers), { synced: 2, interrupted: false });
+  assert.deepEqual(h.sent, ["p", "s", "z"]);
+});
+
 test("network failures retry three times, then stop the run", async () => {
   const tables = seed();
   const a = run(tables, sale("a", 1, "10"), admin, "a");

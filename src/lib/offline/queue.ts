@@ -15,29 +15,33 @@ function touched(item: SyncItem): string[] {
   return [...item.refs, ...item.effects.map((effect) => effect.id)];
 }
 
+const INDEPENDENT_KINDS = new Set<SyncItem["kind"]>(["sale_complete", "shift_open", "shift_close"]);
+
+/** Independent lanes may flush even when another entity failed. True dependents still wait. */
+function isIndependent(item: SyncItem): boolean {
+  return INDEPENDENT_KINDS.has(item.kind);
+}
+
 /** Records whose later operations must wait for this one. */
 function guarded(item: SyncItem): string[] {
-  const keys = [...item.creates, ...item.effects.filter((e) => e.set && Object.keys(e.set).length > 0).map((e) => e.id)];
-  if (item.kind === "sale_complete" || item.kind === "expense_create") {
-    keys.push(`close:${item.payload.shift_id}`);
-  }
-  if (item.kind === "sale_refund") {
-    keys.push(item.payload.sale_id);
-  }
-  if (item.kind === "customer_payment") {
-    keys.push(item.payload.customer_id);
-  }
-  if (item.kind === "purchase_complete" && item.payload.supplier_id) {
-    keys.push(item.payload.supplier_id);
-  }
-  if (item.kind === "supplier_payment") {
-    keys.push(item.payload.supplier_id);
-  }
-  return keys;
+  // Only newly created records hold later work. A failed product edit must not freeze sales or shifts.
+  return [...item.creates];
 }
 
 function needs(item: SyncItem): string[] {
-  return item.kind === "shift_close" ? [...touched(item), `close:${item.payload.id}`] : touched(item);
+  if (isIndependent(item)) {
+    if (item.kind === "sale_complete") {
+      return [
+        item.payload.shift_id,
+        ...item.payload.items.map((line) => line.product_id).filter((id): id is string => typeof id === "string"),
+      ];
+    }
+    if (item.kind === "shift_close") {
+      return [item.payload.id, item.payload.client_sync_id].filter((id): id is string => typeof id === "string" && id !== "");
+    }
+    return item.creates;
+  }
+  return touched(item);
 }
 
 export type Outcome =
@@ -65,8 +69,9 @@ export type DrainHandlers = {
 const MAX_ATTEMPTS = 3;
 
 /**
- * Sends operations oldest first. A rejected operation holds back later ones
- * that touch the same records; a network failure stops the whole run.
+ * Sends operations oldest first. A rejected create holds later operations that
+ * need that new record. Independent sales and shifts keep flushing. A network
+ * failure stops the whole run.
  */
 export async function drainQueue(items: SyncItem[], handlers: DrainHandlers): Promise<{ synced: number; interrupted: boolean }> {
   const held = new Set<string>();
@@ -77,12 +82,16 @@ export async function drainQueue(items: SyncItem[], handlers: DrainHandlers): Pr
     if (!isUnsynced(original)) {
       continue;
     }
-    if (isFailed(original) || !handlers.allowed(original) || needs(original).some((id) => held.has(id))) {
+    const blockedByCreate = needs(original).some((id) => held.has(id));
+    if (isFailed(original) || !handlers.allowed(original) || blockedByCreate) {
       hold(original);
       continue;
     }
 
-    if (handlers.offline?.() || (handlers.respectBackoff && isBackingOff(original, Date.parse(handlers.now())))) {
+    if (handlers.offline?.()) {
+      return { synced, interrupted: true };
+    }
+    if (handlers.respectBackoff && isBackingOff(original, Date.parse(handlers.now()))) {
       return { synced, interrupted: true };
     }
 
