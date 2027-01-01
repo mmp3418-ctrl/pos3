@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/format";
 import type { OfflineFirstReport } from "@/lib/offline/verify-contract";
 import type { SyncItem } from "@/lib/offline/operations";
 import { isFailed, withDependents } from "@/lib/offline/queue";
+import { parseSyncFailure } from "@/lib/supabasePosClient";
 import { cn } from "@/lib/utils";
 import { useAppSync } from "@/providers/AppSyncProvider";
 import { useOfflineSync } from "@/providers/OfflineSyncProvider";
@@ -30,6 +31,7 @@ function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) 
   const [confirming, setConfirming] = useState<"skip" | "discard" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const failed = isFailed(item);
+  const failure = parseSyncFailure(item.error);
 
   async function run(action: (id: string) => Promise<void>) {
     if (busy) {
@@ -61,6 +63,13 @@ function QueueRow({ item, dependents }: { item: SyncItem; dependents: number }) 
       {item.status === "pending" && item.retry_count && item.next_retry_at ? (
         <p className="text-sm tabular-nums text-zinc-600">
           إعادة المحاولة رقم {item.retry_count} بعد {formatDateTime(item.next_retry_at, { locale: storeSettings.locale, timeZone: storeSettings.timezone })}
+        </p>
+      ) : null}
+      {failure.endpoint || failure.code ? (
+        <p className="break-words text-sm tabular-nums text-zinc-900">
+          {failure.endpoint ? `المسار: ${failure.endpoint}` : null}
+          {failure.endpoint && failure.code ? " · " : null}
+          {failure.code ? `الرمز: ${failure.code}` : null}
         </p>
       ) : null}
       {item.error ? <p className="break-words text-sm text-zinc-900">{item.error}</p> : null}

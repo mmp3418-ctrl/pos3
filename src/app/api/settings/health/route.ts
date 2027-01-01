@@ -10,6 +10,8 @@ import { getAuthenticatedProfile } from "@/lib/auth/session";
 import { getSupabasePublicConfig } from "@/lib/env";
 import { fetchSettingsRow } from "@/lib/settings/canonical-row";
 import { createClient } from "@/lib/supabase/server";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function GET() {
   const profile = await getAuthenticatedProfile();
@@ -43,7 +45,7 @@ export async function GET() {
             latencyMs = Date.now() - started;
             return result;
           }),
-        supabase.rpc("get_setup_status"),
+        callPosRpc(supabase as unknown as SupabaseClient, "get_setup_status"),
         supabase.from("document_store_snapshots").select("document_key").limit(1),
         supabase.from("pos_users" as never).select("id").limit(1),
       ]);
@@ -53,7 +55,7 @@ export async function GET() {
       snapshotsReady = !snapshots.error;
 
       for (const name of LOGIN_RPC_NAMES) {
-        const probe = await supabase.rpc(name, { p_username: "health_probe", p_password: "health_probe" });
+        const probe = await callPosRpc(supabase as unknown as SupabaseClient, name, { p_username: "health_probe", p_password: "health_probe" });
         if (!probe.error || (!isMissingLoginFunction(probe.error) && !isSchemaCacheReloading(probe.error))) {
           loginReady = true;
           loginRpc = name;

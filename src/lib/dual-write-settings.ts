@@ -3,7 +3,10 @@ import { readPosSession } from "@/lib/auth/pos-session";
 import { ADMIN_PERMISSIONS, asRecord, cleanFullName, normalizeUsername } from "@/lib/auth/pos-user";
 import { readAuthEnvelope } from "@/lib/auth/rpc-envelope";
 import { readModuleCache, readShellCache, writeModuleCache, writeShellCache } from "@/lib/cache/session-cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { isMissingFunction } from "@/lib/data/pos-users";
+import { callPosRpc } from "@/lib/supabasePosClient";
 import {
   mapSettingsRow,
   readSettingsRow,
@@ -127,15 +130,18 @@ async function createAdmin(entry: { admin: DualWriteAdmin; attempted: boolean })
   }
 
   entry.attempted = true;
-  const { data, error } = await supabase
-    .rpc("create_pos_user", {
+  const { data, error, status } = await callPosRpc(
+    supabase as unknown as SupabaseClient,
+    "create_pos_user",
+    {
       p_username: username,
       p_password: admin.password,
       p_full_name: cleanFullName(admin.full_name),
       p_role: "admin",
       p_permissions: { ...ADMIN_PERMISSIONS },
-    })
-    .abortSignal(timeoutSignal(RPC_TIMEOUT_MS));
+    },
+    timeoutSignal(RPC_TIMEOUT_MS),
+  );
   if (error) {
     if (error.code === "23505") {
       const signedIn = await signIn(username, admin.password);
@@ -144,7 +150,7 @@ async function createAdmin(entry: { admin: DualWriteAdmin; attempted: boolean })
       }
       throw new Error("حساب المدير موجود مسبقًا. استخدم كلمة مرور الحساب المسجّل أو سجّل الدخول.");
     }
-    throw new Error(isMissingFunction(error) ? "دالة إنشاء المستخدمين غير مثبتة في قاعدة البيانات." : errorText(error));
+    throw new Error(isMissingFunction(error, status) ? "دالة إنشاء المستخدمين غير مثبتة في قاعدة البيانات." : errorText(error));
   }
   const created = readAuthEnvelope(data, "تعذر إنشاء حساب المدير. تحقق من البيانات ثم أعد المحاولة.");
   if (!created.ok) {

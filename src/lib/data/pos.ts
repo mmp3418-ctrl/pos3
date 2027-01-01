@@ -9,6 +9,8 @@ import { loadPosCatalog as readPosCatalog } from "@/lib/pos/catalog";
 import { getSaleErrorMessage } from "@/lib/pos/errors";
 import { parseCompleteSaleResult } from "@/lib/pos/sale-result";
 import { persistInvoiceSnapshot } from "@/lib/data/invoice-snapshot";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { InvoiceIdentitySnapshot } from "@/lib/pos/types";
 import type {
   CompleteSaleArgs,
@@ -83,7 +85,7 @@ export async function completeSale(
   db: AppDb,
   args: CompleteSaleArgs,
 ): Promise<{ data: CompleteSaleResult | null; error: string | null }> {
-  const { data, error } = await db.rpc("complete_sale", args);
+  const { data, error } = await callPosRpc(db as unknown as SupabaseClient, "complete_sale", args as unknown as Record<string, unknown>);
 
   if (error) {
     return { data: null, error: getSaleErrorMessage(error) };
@@ -103,10 +105,10 @@ export async function completeSale(
 }
 
 function isMissingRpc(error: { code?: string; message?: string }, name: string): boolean {
-  if (error.code) {
-    return error.code === "PGRST202";
+  if (error.code === "PGRST202" || error.code === "PGRST205" || error.code === "42883") {
+    return true;
   }
-  return Boolean(error.message?.includes(name));
+  return Boolean(error.message?.includes("Could not find the function") || error.message?.includes(name));
 }
 
 async function finishSale(
@@ -121,7 +123,7 @@ async function finishSale(
       invoiceNumber: stored.invoice_number,
       snapshot,
     });
-    await db.rpc("freeze_invoice_identity", { p_sale_id: stored.sale_id });
+    await callPosRpc(db as unknown as SupabaseClient, "freeze_invoice_identity", { p_sale_id: stored.sale_id });
   }
   return stored;
 }
@@ -144,7 +146,7 @@ async function completeSaleAtomic(
     store_snapshot: snapshot ? { ...snapshot } : null,
     created_at: new Date().toISOString(),
   };
-  const { data, error } = await db.rpc("create_sale_atomic", {
+  const { data, error } = await callPosRpc(db as unknown as SupabaseClient, "create_sale_atomic", {
     p_payload: salePayload(key, payload, readPosSession()?.user.id ?? null) as Json,
   });
   if (error) {
@@ -195,10 +197,10 @@ export async function completeSaleInstant(
     if (atomic) {
       return atomic;
     }
-    const keyed = await db.rpc("complete_sale_instant_keyed", {
+    const keyed = await callPosRpc(db as unknown as SupabaseClient, "complete_sale_instant_keyed", {
       ...args,
       p_idempotency_key: options.idempotencyKey,
-    });
+    } as unknown as Record<string, unknown>);
 
     if (!keyed.error) {
       const sale = parseCompleteSaleResult(keyed.data);
@@ -219,7 +221,7 @@ export async function completeSaleInstant(
     }
   }
 
-  const instant = await db.rpc("complete_sale_instant", args);
+  const instant = await callPosRpc(db as unknown as SupabaseClient, "complete_sale_instant", args as unknown as Record<string, unknown>);
 
   if (!instant.error) {
     const sale = parseCompleteSaleResult(instant.data);

@@ -8,6 +8,7 @@ import { deadline, describeRemoteError, isMissingFunction, isTransient, mayHaveA
 import type { MirrorMeta } from "@/lib/offline/store";
 import type { MirroredTable } from "@/lib/offline/tables";
 import { createSyncClient } from "@/lib/supabase/client";
+import { callPosRpc, formatPosFailure, logPosFailure, tableEndpoint } from "@/lib/supabasePosClient";
 import { normalizeBarcodeInput } from "@/lib/utils";
 
 type Fields = Record<string, unknown>;
@@ -39,16 +40,29 @@ function failure(response: RemoteResponse, keyed = true): Stop {
   if (code === "28000" || code === "PGRST301" || code === "PGRST303" || response.status === 401) {
     return new Stop({ status: "retry", error: SESSION_EXPIRED, final: true });
   }
-  console.warn("sync rejected", code, response.error?.message);
-  return new Stop({ status: code === "23505" ? "conflict" : "failed", error: describeRemoteError(response.error, FAILED) });
+  const endpoint = "endpoint" in response && typeof response.endpoint === "string" ? response.endpoint : "sync";
+  console.warn("sync rejected", endpoint, code, response.error?.message);
+  return new Stop({
+    status: code === "23505" ? "conflict" : "failed",
+    error: `${formatPosFailure(endpoint, response.error, response.status)} · ${describeRemoteError(response.error, FAILED)}`,
+  });
 }
 
-async function send<T = unknown>(request: PromiseLike<unknown>): Promise<RemoteResponse<T>> {
-  return observe((await request) as RemoteResponse<T>);
+async function send<T = unknown>(request: PromiseLike<unknown>, endpoint = "/rest/v1"): Promise<RemoteResponse<T> & { endpoint: string }> {
+  const response = observe((await request) as RemoteResponse<T>);
+  if (response.error) {
+    logPosFailure({
+      endpoint,
+      status: response.status,
+      code: response.error.code,
+      message: response.error.message,
+    });
+  }
+  return Object.assign(response, { endpoint });
 }
 
-async function must<T = unknown>(request: PromiseLike<unknown>, keyed = true): Promise<T | null> {
-  const response = await send<T>(request);
+async function must<T = unknown>(request: PromiseLike<unknown>, keyed = true, endpoint = "/rest/v1"): Promise<T | null> {
+  const response = await send<T>(request, endpoint);
   if (response.error) {
     throw failure(response, keyed);
   }
@@ -56,7 +70,7 @@ async function must<T = unknown>(request: PromiseLike<unknown>, keyed = true): P
 }
 
 const db = () => createSyncClient();
-const rpc = (name: string, args: Fields) => send(db().rpc(name, args).abortSignal(deadline()));
+const rpc = (name: string, args: Fields) => callPosRpc(db(), name, args, deadline());
 
 /** Some functions report failure inside a successful response. */
 function accepted(data: unknown): unknown {
@@ -98,7 +112,7 @@ async function firstKnown(candidates: Array<[string, Fields, boolean]>): Promise
 async function adaptive(table: MirroredTable, row: Fields, write: (row: Fields) => PromiseLike<unknown>): Promise<RemoteResponse> {
   const current = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
   for (;;) {
-    const response = await send(write(current));
+    const response = await send(write(current), tableEndpoint(table));
     if (!response.error || !adaptColumns(table, current, response.error)) {
       return response;
     }
@@ -106,7 +120,7 @@ async function adaptive(table: MirroredTable, row: Fields, write: (row: Fields) 
 }
 
 async function exists(table: MirroredTable, id: string): Promise<boolean> {
-  return (await must(db().from(table).select("id").eq("id", id).abortSignal(deadline()).maybeSingle())) !== null;
+  return (await must(db().from(table).select("id").eq("id", id).abortSignal(deadline()).maybeSingle(), true, tableEndpoint(table))) !== null;
 }
 
 /** Inserts once. Falls back to the primary key where client_sync_id has no unique index. */
@@ -194,9 +208,19 @@ async function tryProductRpc(id: string, fields: Fields, openingStock?: string):
       accepted(response.data);
       return true;
     }
-    if (!isMissingFunction(response) && !isBrokenFunction(response.error)) {
+    if (!isMissingFunction(response) && !isBrokenFunction(response.error) && response.error?.code !== "PGRST205") {
       throw failure(response);
     }
+  }
+  const outbox = await rpc("sync_pos_outbox_item", {
+    p_payload: { kind: openingStock !== undefined ? "product_create" : "product_update", id, fields: payload, opening_stock: openingStock },
+  });
+  if (!outbox.error) {
+    accepted(outbox.data);
+    return true;
+  }
+  if (!isMissingFunction(outbox) && outbox.error?.code !== "PGRST205") {
+    throw failure(outbox);
   }
   return false;
 }
@@ -242,7 +266,7 @@ async function productFields(id: string, fields: Fields): Promise<Fields> {
     const lookup = db().from("products").select("id");
     // PostgREST reads * as a wildcard in patterns.
     const matching = code.includes("*") ? lookup.eq(key, code) : lookup.ilike(key, code.replace(/[\\%_]/g, "\\$&"));
-    const response = await send<unknown[]>(matching.neq("id", id).limit(1).abortSignal(deadline()));
+    const response = await send<unknown[]>(matching.neq("id", id).limit(1).abortSignal(deadline()), tableEndpoint("products"));
     if (key === "sku" && response.error?.code === "42703") {
       continue;
     }
@@ -257,7 +281,7 @@ async function productFields(id: string, fields: Fields): Promise<Fields> {
 }
 
 async function findRow(table: MirroredTable, id: string): Promise<Fields | null> {
-  return must<Fields>(db().from(table).select("*").eq("id", id).abortSignal(deadline()).maybeSingle());
+  return must<Fields>(db().from(table).select("*").eq("id", id).abortSignal(deadline()).maybeSingle(), true, tableEndpoint(table));
 }
 
 const shiftOwner = (shift: Fields) => shift.cashier_id ?? shift.user_id ?? shift.opened_by ?? null;
@@ -287,7 +311,7 @@ async function upsertShiftByClientKey(row: Fields): Promise<string> {
 }
 
 async function findShiftByKey(key: string): Promise<Fields | null> {
-  const response = await send<Fields[]>(db().from("shifts").select("*").eq("client_sync_id", key).limit(1).abortSignal(deadline()));
+  const response = await send<Fields[]>(db().from("shifts").select("*").eq("client_sync_id", key).limit(1).abortSignal(deadline()), tableEndpoint("shifts"));
   if (response.error?.code === "42703") {
     return null;
   }
@@ -315,7 +339,7 @@ async function saleRow(id: string): Promise<Fields> {
 /** The id of a sale already recorded under this key. */
 async function recordedSale(key: string): Promise<string | null> {
   for (const column of ["idempotency_key", "client_sync_id"]) {
-    const response = await send<Fields[]>(db().from("sales").select("id").eq(column, key).limit(1).abortSignal(deadline()));
+    const response = await send<Fields[]>(db().from("sales").select("id").eq(column, key).limit(1).abortSignal(deadline()), tableEndpoint("sales"));
     if (response.error && !["42703", "22P02", "42501"].includes(response.error.code ?? "")) {
       throw failure(response);
     }
@@ -329,7 +353,7 @@ async function recordedSale(key: string): Promise<string | null> {
 
 /** Whether create_sale_atomic is installed. A read-only call never records a sale. */
 export async function hasAtomicSale(): Promise<boolean | null> {
-  const response = await send(db().rpc("create_sale_atomic", { p_payload: {} }, { get: true }).abortSignal(deadline()));
+  const response = await send(db().rpc("create_sale_atomic", { p_payload: {} }, { get: true }).abortSignal(deadline()), "/rest/v1/rpc/create_sale_atomic");
   if (isTransient(response)) {
     return null;
   }
@@ -469,7 +493,7 @@ async function completeSale(key: string, p: OperationPayloads["sale_complete"], 
 }
 
 async function refundLines(p: OperationPayloads["sale_refund"]): Promise<Fields[]> {
-  const lines = (await must<Fields[]>(db().from("sale_items").select("id, product_id").eq("sale_id", p.sale_id).limit(500).abortSignal(deadline()))) ?? [];
+  const lines = (await must<Fields[]>(db().from("sale_items").select("id, product_id").eq("sale_id", p.sale_id).limit(500).abortSignal(deadline()), true, tableEndpoint("sale_items"))) ?? [];
   return p.items.map((item) => {
     const match = lines.find((l) => l.id === item.sale_item_id) ?? lines.find((l) => l.product_id === item.product_id);
     return { sale_item_id: match?.id ?? item.sale_item_id, qty: item.qty };
@@ -563,7 +587,7 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
       await update("categories", item.payload.id, { name: item.payload.name });
       return synced();
     case "category_delete":
-      await must(db().from("categories").delete().eq("id", item.payload.id).abortSignal(deadline()));
+      await must(db().from("categories").delete().eq("id", item.payload.id).abortSignal(deadline()), true, tableEndpoint("categories"));
       return synced();
     case "stock_adjust": {
       const p = item.payload;

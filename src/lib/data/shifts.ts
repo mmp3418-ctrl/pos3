@@ -8,6 +8,8 @@ import { hasMirror } from "@/lib/offline/mirror";
 import { readerFor } from "@/lib/offline/reader";
 import { loadOpenShift as readOpenShift, openShift } from "@/lib/pos/shifts";
 import { isMissingColumn } from "@/lib/sales/schema";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export { openShift };
 
@@ -170,20 +172,20 @@ export async function closeShift(
     return { error: local.error };
   }
 
-  const { error } = await db.rpc("close_shift", {
+  const { error } = await callPosRpc(db as unknown as SupabaseClient, "close_shift", {
     p_shift_id: input.shiftId,
     p_closing_cash: minorToDecimalString(closingMinor, scale),
     p_notes: input.notes ?? null,
   });
 
   if (error) {
-    if (error.code === "PGRST202" || error.message.includes("close_shift")) {
+    if (error.code === "PGRST202" || error.code === "PGRST205" || error.message?.includes("close_shift")) {
       return {
         error: "إغلاق الوردية غير متاح حاليًا. يلزم تحديث قاعدة البيانات (009).",
       };
     }
 
-    return { error: error.message.replace(/^.*ERROR:\s*/i, "") };
+    return { error: (error.message ?? "تعذر إغلاق الوردية.").replace(/^.*ERROR:\s*/i, "") };
   }
 
   await afterSuccessfulMutation("close_shift");

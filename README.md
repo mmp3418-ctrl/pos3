@@ -19,6 +19,7 @@ src/app/(auth)/login                 صفحة تسجيل الدخول
 src/app/(auth)/setup                 معالج الإعداد الأول
 src/lib/auth                         جلسة المستخدم وصلاحياته
 src/lib/data/pos-users.ts            دوال الدخول وإدارة المستخدمين
+src/lib/supabasePosClient.ts         محوّل طلبات Supabase وتسجيل أخطاء RPC والجداول
 src/lib/dual-write-settings.ts       حفظ الإعدادات في الجهاز وقاعدة البيانات معًا
 src/components/setup                 خطوات الإعداد الأول
 src/components/print                 معاينة المستندات وطباعتها
@@ -253,8 +254,8 @@ npm run dev
 | `has_pos_users` | لا شيء | `true` عند وجود مستخدم. إن غابت الدالة يُستخدم `list_pos_users` ثم جدول `pos_users` |
 | `list_pos_users` | لا شيء | مصفوفة مستخدمين مع `permissions`. إن غابت تُجرَّب `list_users` ثم تُقرأ الأعمدة الآمنة من `pos_users` |
 | `update_pos_user` | `p_target_id`, `p_actor_id` واختياريًا `p_full_name`, `p_role`, `p_permissions`, `p_is_active` | `{ ok }`. إن غابت تُجرَّب `pos_update_user` ثم تحديث صف `pos_users` |
-| `change_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` و`p_actor_id` | تغيير كلمة مرور الحساب الحالي |
-| `reset_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` و`p_actor_id` | إعادة تعيين كلمة مرور مستخدم. إن غابت الدالتان تُستخدم `update_pos_user` مع `p_new_password` |
+| `change_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` أو `user_id`/`new_password` | تغيير كلمة مرور الحساب الحالي. يُنتقل للبديل فقط عند `PGRST205` أو `404` أو غياب الدالة |
+| `reset_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` أو `user_id`/`new_password` | إعادة تعيين كلمة مرور مستخدم. إن غابت الدالتان تُستخدم `update_pos_user` مع `p_new_password`. إن فشلت كل المحاولات تُعرض اسم الدالة ورمز PostgREST والرسالة |
 | `reset_system` | للمدير: `p_confirmation`, `p_keep_profiles` | `{ ok }` |
 | `GET /api/settings/health` | جلسة مسجّلة | نتائج الفحص الذاتي |
 
@@ -349,11 +350,11 @@ npm run dev
 - كل عملية تحمل `idempotency_key` و`client_sync_id`، ولا تخرج من الطابور إلا بعد تأكيد القاعدة أو إثبات أنها مسجّلة بالمفتاح نفسه.
 - انقطاع الشبكة وانتهاء المهلة وأخطاء 5xx والرد الفارغ وانتهاء الجلسة وغياب دوال المزامنة مؤقتًا أثناء إعادة تحميل المخطط توقف الإرسال وتبقي العملية `pending`. يزيد `retry_count` ويتضاعف الانتظار حتى `next_retry_at` من 5 ثوانٍ إلى 5 دقائق. `مزامنة الآن` وعودة الاتصال وتسجيل عملية جديدة تتجاوز الانتظار. الاستجابة `{ ok: false }` تُعد رفضًا. العملية المرفوضة توقف ما يعتمد على سجل أنشأته فقط. يرسل كل حساب عملياته، ويستطيع المدير إرسال عمليات الجميع.
 - أثناء الانقطاع يظهر تحت الشريط العلوي تنبيه قابل للإخفاء لا يمنع استخدام أي شاشة.
-- مؤشر الشريط العلوي يعرض الحالة والعدد، ويفتح درج التشخيص: طبقات التخزين، والصفوف المعلّقة والفاشلة، وآخر مزامنة، و`مزامنة الآن` و`إعادة محاولة الفاشل`. للعملية الفاشلة خيار `إعادة المحاولة` أو `تخطي` أو `حذف من الجهاز` بعد التأكيد، مع رمز الخطأ ورسالته. `verifyOfflineFirstContract()` يفحص العقد أثناء التشغيل.
+- مؤشر الشريط العلوي يعرض الحالة والعدد، ويفتح درج التشخيص: طبقات التخزين، والصفوف المعلّقة والفاشلة، وآخر مزامنة، و`مزامنة الآن` و`إعادة محاولة الفاشل`. للعملية الفاشلة خيار `إعادة المحاولة` أو `تخطي` أو `حذف من الجهاز` بعد التأكيد، مع المسار ورمز الخطأ ورسالته. `verifyOfflineFirstContract()` يفحص العقد أثناء التشغيل.
 
 | العملية | طريقة المزامنة بعد الترحيل 021 |
 | --- | --- |
-| إضافة منتج أو تعديله | `upsert_product_sync` ثم `save_product` أو `upsert_product` إن وُجدت، وإلا `upsert` في `products` مع تجاهل المعرّفات الفارغة وضبط القيم الرقمية، وفحص تكرار الباركود |
+| إضافة منتج أو تعديله | `upsert_product_sync` ثم `save_product` أو `upsert_product` إن وُجدت، وعند `PGRST205` تُجرَّب `sync_pos_outbox_item` ثم `upsert` في `products` مع تجاهل المعرّفات الفارغة وضبط القيم الرقمية، وفحص تكرار الباركود |
 | إضافة عميل أو مصروف | `upsert` على `client_sync_id` |
 | فتح وردية وإغلاقها | `upsert_shift_sync` ثم `upsert` في `shifts` حسب `client_sync_id` عند غياب الدالة |
 | البيع | `create_sale_atomic(p_payload)` إن وُجدت، وإلا دوال الإتمام الحالية، ثم `upsert` في `sales` حسب `idempotency_key` |

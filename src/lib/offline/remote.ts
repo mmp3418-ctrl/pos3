@@ -38,8 +38,19 @@ export function mayHaveApplied(response: RemoteResponse): boolean {
   return isTransient(response) && response.status !== 429 && !ROLLED_BACK.includes(response.error?.code ?? "");
 }
 
-export function isMissingFunction({ error }: RemoteResponse): boolean {
-  return error?.code === "PGRST202";
+export function isMissingFunction({ error, status }: RemoteResponse): boolean {
+  const code = error?.code ?? "";
+  if (code === "PGRST000" || code === "PGRST001" || code === "PGRST002" || code === "PGRST003") {
+    return false;
+  }
+  const text = `${error?.message ?? ""} ${error?.details ?? ""}`;
+  return (
+    status === 404 ||
+    code === "PGRST202" ||
+    code === "PGRST205" ||
+    code === "42883" ||
+    /could not find the (function|table)/i.test(text)
+  );
 }
 
 export function isMissingTable({ error }: RemoteResponse): boolean {

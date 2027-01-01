@@ -8,6 +8,7 @@ import { clearCachedShells } from "@/lib/offline-db";
 import { ensureOnline, isOnline } from "@/lib/offline/connectivity";
 import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
 import { createClient } from "@/lib/supabase/client";
+import { callPosRpc } from "@/lib/supabasePosClient";
 
 export async function signIn(
   username: string,
@@ -32,9 +33,7 @@ export async function signIn(
 
 export async function signOut(): Promise<void> {
   if (readPosSession()?.token && isOnline()) {
-    const { error } = await createClient()
-      .rpc("end_pos_session")
-      .abortSignal(AbortSignal.timeout(3000));
+    const { error } = await callPosRpc(createClient(), "end_pos_session", undefined, AbortSignal.timeout(3000));
     if (error) {
       console.warn("end_pos_session failed", error.code || "network");
     }

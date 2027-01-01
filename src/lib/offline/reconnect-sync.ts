@@ -18,6 +18,7 @@ import { isBrowserOffline, pingSupabaseReachability } from "@/lib/offline/connec
 import { flushQueue, sendStandalone } from "@/lib/offline/engine";
 import { flushUserOutbox } from "@/lib/offline/user-local";
 import { syncPinnedItems } from "@/lib/pos/pinned-sync";
+import { callPosRpc } from "@/lib/supabasePosClient";
 import { pullAllTables } from "@/lib/offline/mirror";
 import { countQueue, isUnsynced } from "@/lib/offline/queue";
 import { readQueue } from "@/lib/offline/store";
@@ -111,7 +112,7 @@ async function replaySale(sale: QueuedOfflineSale, actorId: string): Promise<"ok
     if (typeof saleId === "string") {
       const db = createClient();
       await persistInvoiceSnapshot(db, { saleId, invoiceNumber: String(outcome.result?.invoice_number ?? ""), snapshot: sale.snapshot })
-        .then(() => db.rpc("freeze_invoice_identity", { p_sale_id: saleId }))
+        .then(() => callPosRpc(db, "freeze_invoice_identity", { p_sale_id: saleId }))
         .catch((error: unknown) => console.warn("invoice snapshot not stored", error));
     }
     return "ok";

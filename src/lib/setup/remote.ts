@@ -1,7 +1,10 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { asRecord } from "@/lib/auth/pos-user";
 import type { AppDb } from "@/lib/data/db";
 import { hasPosUsers, isMissingFunction } from "@/lib/data/pos-users";
 import { fetchSettingsRow } from "@/lib/settings/canonical-row";
+import { callPosRpc } from "@/lib/supabasePosClient";
 import { parseHasUsers, resolveStoreConfigured, type RemoteSetupState } from "@/lib/setup/access";
 import { parseSetupFlag } from "@/lib/setup/state";
 
@@ -17,19 +20,19 @@ function isUnreachable({ error, status }: { error: RpcError | null; status?: num
 }
 
 async function readHasUsers(db: AppDb, timeoutMs: number): Promise<boolean | null> {
-  const response = await db.rpc("has_pos_users").abortSignal(AbortSignal.timeout(timeoutMs));
+  const response = await callPosRpc(db as unknown as SupabaseClient, "has_pos_users", undefined, AbortSignal.timeout(timeoutMs));
   const answer = response.error ? null : parseHasUsers(response.data);
   if (answer !== null || isUnreachable(response)) {
     return answer;
   }
 
   // Seeded stores may expose pos_users without has_pos_users or list_pos_users.
-  if (response.error && isMissingFunction(response.error)) {
+  if (response.error && isMissingFunction(response.error, response.status)) {
     return hasPosUsers(db, timeoutMs);
   }
 
   // Databases without has_pos_users still answer through the user list.
-  const listed = await db.rpc("list_pos_users").abortSignal(AbortSignal.timeout(timeoutMs));
+  const listed = await callPosRpc(db as unknown as SupabaseClient, "list_pos_users", undefined, AbortSignal.timeout(timeoutMs));
   if (listed.error) {
     console.warn("pos users check failed", listed.error.code || "network");
     return hasPosUsers(db, timeoutMs);
@@ -60,7 +63,7 @@ async function readSetupCompleted(db: AppDb, timeoutMs: number): Promise<boolean
   }
 
   // Row security can hide store_settings before sign-in.
-  const status = await db.rpc("get_setup_status").abortSignal(AbortSignal.timeout(timeoutMs));
+  const status = await callPosRpc(db as unknown as SupabaseClient, "get_setup_status", undefined, AbortSignal.timeout(timeoutMs));
   if (!status.error) {
     return parseSetupFlag(asRecord(status.data)?.setup_completed);
   }

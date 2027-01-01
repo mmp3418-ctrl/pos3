@@ -24,7 +24,7 @@ export function isSchemaCacheReloading(error: LoginRpcError | null): boolean {
     return true;
   }
   const text = `${error.message ?? ""} ${error.details ?? ""}`;
-  if (code === "PGRST202" || /could not find the function/i.test(text)) {
+  if (code === "PGRST202" || code === "PGRST205" || /could not find the (function|table)/i.test(text)) {
     return false;
   }
   return /schema cache/i.test(text);
@@ -36,8 +36,10 @@ export function isMissingLoginFunction(error: LoginRpcError | null): boolean {
   }
   return (
     error.code === "PGRST202" ||
+    error.code === "PGRST205" ||
     error.code === "42883" ||
-    Boolean(error.message?.includes("Could not find the function"))
+    Boolean(error.message?.includes("Could not find the function")) ||
+    Boolean(error.message?.includes("Could not find the table"))
   );
 }
 

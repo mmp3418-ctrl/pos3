@@ -26,6 +26,15 @@ import {
 import { describeAuthError, envelopeToken, envelopeUser, readAuthEnvelope, type Envelope } from "@/lib/auth/rpc-envelope";
 import { ALLOW_USER_MANAGEMENT } from "@/config/productionFlags";
 import type { AppDb } from "@/lib/data/db";
+import {
+  POS_RPC,
+  callPosRpc,
+  formatPosFailure,
+  isMissingRpc,
+  logPosTableFailure,
+  passwordArgSets,
+  passwordRpcNames,
+} from "@/lib/supabasePosClient";
 import type { Database, UserRole } from "@/types/database";
 
 const RPC_TIMEOUT_MS = 10_000;
@@ -43,8 +52,8 @@ type RpcResult = { data: unknown; error: RpcError | null; status: number };
 
 export type StoreUserRow = PosUser & { last_login_at: string | null };
 
-export function isMissingFunction(error: RpcError | null): boolean {
-  return isMissingLoginFunction(error);
+export function isMissingFunction(error: RpcError | null, status = 0): boolean {
+  return isMissingLoginFunction(error) || isMissingRpc(error, status);
 }
 
 function describeRpcError(scope: string, error: RpcError, fallback: string, login = false): string {
@@ -56,7 +65,7 @@ function describeRpcError(scope: string, error: RpcError, fallback: string, logi
     return withLoginDiagnostics(MISSING_FUNCTION_ERROR, error);
   }
   if (isMissingFunction(error)) {
-    return withLoginDiagnostics(fallback, error);
+    return withLoginDiagnostics(`${fallback} (${formatPosFailure(scope, error)})`, error);
   }
   const described = error.code ? fallback : NETWORK_ERROR;
   return withLoginDiagnostics(described, error);
@@ -92,7 +101,7 @@ function asUntyped(db: AppDb): SupabaseClient {
 
 async function retrySchemaReload<T extends RpcResult>(run: () => PromiseLike<T>): Promise<T> {
   const first = await run();
-  if (!first.error || (!isSchemaCacheReloading(first.error) && !isMissingFunction(first.error))) {
+  if (!first.error || (!isSchemaCacheReloading(first.error) && !isMissingFunction(first.error, first.status))) {
     return first;
   }
   await sleep(SCHEMA_RETRY_MS);
@@ -106,7 +115,7 @@ async function callLoginRpc(
   password: string,
 ): Promise<RpcResult> {
   return retrySchemaReload(() =>
-    db.rpc(name, loginRpcArgs(username, password)).abortSignal(timeout()) as PromiseLike<RpcResult>,
+    callPosRpc(asUntyped(db), name, loginRpcArgs(username, password), timeout()) as PromiseLike<RpcResult>,
   );
 }
 
@@ -119,6 +128,9 @@ async function readPosUsersFromTable(
     query = query.eq("username", username).limit(1);
   }
   const { data, error, status } = await query.abortSignal(AbortSignal.timeout(LIST_TIMEOUT_MS));
+  if (error) {
+    logPosTableFailure("pos_users", error, status, username ? { username } : undefined);
+  }
   return { rows: Array.isArray(data) ? data : [], error, status };
 }
 
@@ -145,7 +157,7 @@ export async function authenticatePosUser(
 
   for (const name of LOGIN_RPC_NAMES) {
     const result = await callLoginRpc(db, name, normalized, password);
-    if (result.error && isMissingFunction(result.error)) {
+    if (result.error && isMissingFunction(result.error, result.status)) {
       lastMissing = result;
       continue;
     }
@@ -190,18 +202,18 @@ function mapUserRows(rows: unknown[]): StoreUserRow[] {
 export async function listPosUsers(
   db: AppDb,
 ): Promise<{ ok: true; users: StoreUserRow[] } | Failure> {
-  const names = ["list_pos_users", "list_users", "pos_list_users"] as const;
+  const names = POS_RPC.listUsers;
   let response: RpcResult = { data: null, error: { code: "PGRST202", message: "Could not find the function" }, status: 404 };
   for (const name of names) {
     response = await retrySchemaReload(
-      () => asUntyped(db).rpc(name).abortSignal(AbortSignal.timeout(LIST_TIMEOUT_MS)) as PromiseLike<RpcResult>,
+      () => callPosRpc(asUntyped(db), name, undefined, AbortSignal.timeout(LIST_TIMEOUT_MS)) as PromiseLike<RpcResult>,
     );
-    if (!response.error || !isMissingFunction(response.error)) {
+    if (!response.error || !isMissingFunction(response.error, response.status)) {
       break;
     }
   }
   const { data, error } = response;
-  if (error && isMissingFunction(error)) {
+  if (error && isMissingFunction(error, response.status)) {
     const listed = await readPosUsersFromTable(db);
     if (listed.error) {
       const described = describeRpcError("pos_users", listed.error, "تعذر تحميل المستخدمين.");
@@ -229,12 +241,12 @@ export async function hasPosUsers(db: AppDb, timeoutMs = LIST_TIMEOUT_MS): Promi
   }
 
   const response = await retrySchemaReload(
-    () => db.rpc("has_pos_users").abortSignal(AbortSignal.timeout(timeoutMs)) as PromiseLike<RpcResult>,
+    () => callPosRpc(asUntyped(db), "has_pos_users", undefined, AbortSignal.timeout(timeoutMs)) as PromiseLike<RpcResult>,
   );
   if (!response.error) {
     return null;
   }
-  if (!isMissingFunction(response.error) && isUnreachable(response)) {
+  if (!isMissingFunction(response.error, response.status) && isUnreachable(response)) {
     return null;
   }
 
@@ -271,11 +283,11 @@ export async function createPosUser(
     p_role: input.role,
     p_permissions: normalizePermissions(input.permissions, input.role),
   };
-  const names = ["create_pos_user", "create_user", "pos_create_user"] as const;
+  const names = POS_RPC.createUser;
   let lastMissing: RpcResult | null = null;
   for (const name of names) {
-    const result = await asUntyped(db).rpc(name, args).abortSignal(timeout()) as RpcResult;
-    if (result.error && isMissingFunction(result.error)) {
+    const result = await callPosRpc(asUntyped(db), name, args, timeout()) as RpcResult;
+    if (result.error && isMissingFunction(result.error, result.status)) {
       lastMissing = result;
       continue;
     }
@@ -337,12 +349,12 @@ export async function updatePosUser(
     if (input.permissions !== undefined) {
       args.p_permissions = normalizePermissions(input.permissions, input.role ?? "cashier");
     }
-    const names = ["update_pos_user", "pos_update_user"] as const;
+    const names = POS_RPC.updateUser;
     let updated = false;
     let lastMissing: RpcResult | null = null;
     for (const name of names) {
-      const result = (await asUntyped(db).rpc(name, args).abortSignal(timeout())) as RpcResult;
-      if (result.error && isMissingFunction(result.error)) {
+      const result = (await callPosRpc(asUntyped(db), name, args as Record<string, unknown>, timeout())) as RpcResult;
+      if (result.error && isMissingFunction(result.error, result.status)) {
         lastMissing = result;
         continue;
       }
@@ -367,6 +379,7 @@ export async function updatePosUser(
         .eq("id", input.userId)
         .abortSignal(timeout());
       if (table.error) {
+        logPosTableFailure("pos_users", table.error, table.status ?? 0, { id: input.userId });
         return {
           ok: false,
           error: describeRpcError(
@@ -398,53 +411,31 @@ async function setPosUserPassword(
   input: { actorId: string; userId: string; newPassword: string },
 ): Promise<{ ok: true } | Failure> {
   const reset = input.actorId !== input.userId;
-  const names = reset
-    ? (["reset_pos_user_password", "change_pos_user_password"] as const)
-    : (["change_pos_user_password", "reset_pos_user_password"] as const);
-  const argSets: Array<Record<string, string>> = [
-    { p_target_id: input.userId, p_actor_id: input.actorId, p_new_password: input.newPassword },
-    { p_user_id: input.userId, p_actor_id: input.actorId, p_new_password: input.newPassword },
-    { p_target_id: input.userId, p_new_password: input.newPassword },
-  ];
-  let lastMissing: RpcResult | null = null;
+  const names = passwordRpcNames(reset);
+  const argSets = passwordArgSets(input);
+  const failures: string[] = [];
   for (const name of names) {
     for (const args of argSets) {
-      const result = (await asUntyped(db).rpc(name, args).abortSignal(timeout())) as RpcResult;
-      if (result.error && isMissingFunction(result.error)) {
-        lastMissing = result;
-        break;
-      }
-      if (result.error && /could not find|PGRST202|unknown|argument|parameter/i.test(`${result.error.code} ${result.error.message}`)) {
+      const result = (await callPosRpc(asUntyped(db), name, args, timeout())) as RpcResult & { endpoint?: string };
+      if (result.error && (isMissingFunction(result.error, result.status) || isMissingRpc(result.error, result.status))) {
+        failures.push(formatPosFailure(result.endpoint ?? `/rest/v1/rpc/${name}`, result.error, result.status));
         continue;
       }
       const outcome = readEnvelope(name, result, "تعذر تغيير كلمة المرور.");
       if (outcome.ok) {
         return { ok: true };
       }
-      if (result.error) {
-        return outcome;
-      }
-      return outcome;
+      return {
+        ok: false,
+        error: `${outcome.error} (${formatPosFailure(result.endpoint ?? `/rest/v1/rpc/${name}`, result.error, result.status)})`,
+      };
     }
   }
 
-  const fallback = await db
-    .rpc("update_pos_user", {
-      p_target_id: input.userId,
-      p_actor_id: input.actorId,
-      p_new_password: input.newPassword,
-    })
-    .abortSignal(timeout());
-  if (fallback.error && isMissingFunction(fallback.error)) {
-    return {
-      ok: false,
-      error: describeRpcError(
-        "reset_pos_user_password",
-        lastMissing?.error ?? fallback.error,
-        "تعذر تغيير كلمة المرور. دالة كلمة المرور غير متاحة في قاعدة البيانات.",
-      ),
-    };
-  }
-  const outcome = readEnvelope("update_pos_user", fallback, "تعذر تغيير كلمة المرور.");
-  return outcome.ok ? { ok: true } : outcome;
+  return {
+    ok: false,
+    error: failures.length > 0
+      ? `تعذر تغيير كلمة المرور. ${failures.at(-1)}`
+      : "تعذر تغيير كلمة المرور.",
+  };
 }

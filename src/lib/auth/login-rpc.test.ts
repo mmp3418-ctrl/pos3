@@ -25,6 +25,20 @@ test("schema cache reload is not treated as a missing login function", () => {
     true,
   );
   assert.equal(isSchemaCacheReloading({ code: "PGRST202", message: "Could not find the function in the schema cache" }), false);
+  assert.equal(
+    isMissingLoginFunction({
+      code: "PGRST205",
+      message: "Could not find the table 'public.authenticate_pos_user' in the schema cache",
+    }),
+    true,
+  );
+  assert.equal(
+    isSchemaCacheReloading({
+      code: "PGRST205",
+      message: "Could not find the table 'public.authenticate_pos_user' in the schema cache",
+    }),
+    false,
+  );
 });
 
 test("diagnostics keep the real Supabase code and message", () => {

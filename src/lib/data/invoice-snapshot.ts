@@ -13,6 +13,8 @@ import {
   type StoreSnapshot,
 } from "@/lib/print/store-snapshot";
 import { isMissingRelation } from "@/lib/sales/schema";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DocumentSnapshotType } from "@/types/database";
 
 export function snapshotFromStore(store: SnapshotSource): InvoiceIdentitySnapshot {
@@ -52,7 +54,7 @@ async function freezeInDatabase(
   type: DocumentSnapshotType,
   key: string,
 ): Promise<StoreSnapshot | null> {
-  const result = await db.rpc("freeze_document_snapshot", {
+  const result = await callPosRpc(db as unknown as SupabaseClient, "freeze_document_snapshot", {
     p_document_type: type,
     p_document_key: key,
   });
@@ -127,7 +129,7 @@ export async function resolveInvoiceSnapshot(
   }
 
   if (sale.data?.id) {
-    const frozen = await db.rpc("freeze_invoice_identity", { p_sale_id: sale.data.id });
+    const frozen = await callPosRpc(db as unknown as SupabaseClient, "freeze_invoice_identity", { p_sale_id: sale.data.id });
     const created = frozen.error ? null : await loadLegacyInvoiceSnapshot(db, invoiceNumber);
     if (created) {
       return created;

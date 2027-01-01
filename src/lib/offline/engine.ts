@@ -15,6 +15,7 @@ import { UNKEYED_KINDS, hasAtomicSale, sendOperation } from "@/lib/offline/sende
 import { localStoreAvailable, mutateState, readBackupQueue, readQueue, readState, stashOperation, type LocalState } from "@/lib/offline/store";
 import { MIRRORED_TABLES, emptyTables, type MirroredTable } from "@/lib/offline/tables";
 import { createSyncClient } from "@/lib/supabase/client";
+import { callPosRpc } from "@/lib/supabasePosClient";
 import { emitSyncEvent } from "@/lib/sync/bus";
 import { domainsForMutation } from "@/lib/sync/domains";
 
@@ -87,7 +88,7 @@ async function probeSupport(): Promise<Support | null> {
   if (confirmed) {
     return confirmed;
   }
-  const response = observe((await createSyncClient().rpc("sync_operation", { p_key: "", p_kind: "probe", p_payload: {} }).abortSignal(deadline())) as RemoteResponse);
+  const response = observe((await callPosRpc(createSyncClient(), "sync_operation", { p_key: "", p_kind: "probe", p_payload: {} }, deadline())) as RemoteResponse);
   if (isTransient(response)) {
     return null;
   }

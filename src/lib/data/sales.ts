@@ -7,6 +7,8 @@ import { fetchSaleDetails as readSaleDetails } from "@/lib/sales/details";
 import { getRefundErrorMessage } from "@/lib/sales/errors";
 import type { SaleDetails, SaleListRow, SalesStore } from "@/lib/sales/types";
 import { createClient } from "@/lib/supabase/client";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RefundSaleArgs } from "@/types/database";
 
 export async function loadSalesModule(db: AppDb) {
@@ -40,7 +42,7 @@ export async function refundSale(
     return { error: local.error };
   }
 
-  const { error } = await db.rpc("refund_sale", args);
+  const { error } = await callPosRpc(db as unknown as SupabaseClient, "refund_sale", args as unknown as Record<string, unknown>);
 
   if (error) {
     return { error: getRefundErrorMessage(error) };
