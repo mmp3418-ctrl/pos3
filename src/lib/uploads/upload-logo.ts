@@ -1,13 +1,15 @@
 import { readPosSession } from "@/lib/auth/pos-session";
 import type { AppDb } from "@/lib/data/db";
 import { validateLogoFile } from "@/lib/uploads/logo";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const LOGO_BUCKET = "store-assets";
 
 async function resolveLogoPath(db: AppDb, extension: string): Promise<string> {
   // Storage cannot see the session header, so migration 019 issues a one-time path.
   if (readPosSession()?.token) {
-    const { data, error } = await db.rpc("create_pos_logo_ticket", { p_extension: extension });
+    const { data, error } = await callPosRpc(db as unknown as SupabaseClient, "create_pos_logo_ticket", { p_extension: extension });
     if (!error && typeof data === "string" && data) {
       return data;
     }

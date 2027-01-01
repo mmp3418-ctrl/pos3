@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35.0 - 2027-01-01
+
+### Changed
+
+- أُعيد بناء طبقة المزامنة والمحوّل: كل كتابة تُحفظ محليًا أولًا ثم يُفرَّغ الصادر بعد 100ms. فشل مسار كيان لا يوقف المبيعات أو الورديات أو المرتجعات أو الديون أو التحصيل أو الإعدادات.
+- المحوّل `src/lib/supabasePosClient.ts` يوحّد استدعاءات RPC والجداول، ويحوّل معرّفات UUID/FK الفارغة إلى `null` ويضبط القيم الرقمية. المنتج يستخدم `upsert_product_sync`، والبيع `create_sale_atomic`، والوردية `upsert_shift_sync`، والإعدادات `upsert_store_settings_sync`، مع `sync_pos_outbox_item` عند غياب الدالة.
+- كلمة المرور تجرّب `change_pos_user_password` ثم `reset_pos_user_password` و`set_pos_user_password` و`update_pos_user_password`. إن فشلت كلها تُعرض الرمز والرسالة الحقيقيان.
+- نقطة البيع تُتم البيع والدرج والطباعة دون نافذة معاينة ودون شريط فشل المزامنة على شاشة البيع.
+
 ## 0.34.9 - 2027-01-01
 
 ### Changed

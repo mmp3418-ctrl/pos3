@@ -8,6 +8,8 @@ import { milliToQtyString, parseQtyInput } from "@/lib/qty";
 import { isMissingColumn } from "@/lib/sales/schema";
 import type { CollectionPaymentMethod } from "@/lib/customers/types";
 import type { PaymentMethod } from "@/types/database";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type SupplierRow = {
   id: string;
@@ -232,7 +234,7 @@ export async function completePurchase(
     return { error: local.error };
   }
 
-  const { error } = await db.rpc("complete_purchase", {
+  const { error } = await callPosRpc(db as unknown as SupabaseClient, "complete_purchase", {
     p_supplier_id: input.supplierId,
     p_paid_amount: minorToDecimalString(paidMinor, scale),
     p_payment_method: input.paymentMethod,
@@ -240,13 +242,13 @@ export async function completePurchase(
   });
 
   if (error) {
-    if (error.code === "PGRST202" || error.message.includes("complete_purchase")) {
+    if (error.code === "PGRST202" || error.code === "PGRST205" || error.message?.includes("complete_purchase")) {
       return {
         error: "إتمام الشراء غير متاح حاليًا. يلزم تحديث قاعدة البيانات (009).",
       };
     }
 
-    return { error: error.message.replace(/^.*ERROR:\s*/i, "") };
+    return { error: (error.message ?? "تعذر إتمام الشراء.").replace(/^.*ERROR:\s*/i, "") };
   }
 
   await afterSuccessfulMutation("complete_purchase");
@@ -282,7 +284,7 @@ export async function recordSupplierPayment(
     return { error: local.error };
   }
 
-  const { error } = await db.rpc("record_supplier_payment", {
+  const { error } = await callPosRpc(db as unknown as SupabaseClient, "record_supplier_payment", {
     p_supplier_id: input.supplierId,
     p_amount: minorToDecimalString(amountMinor, scale),
     p_payment_method: input.paymentMethod,
@@ -290,14 +292,14 @@ export async function recordSupplierPayment(
   });
 
   if (error) {
-    if (error.code === "PGRST202" || error.message.includes("record_supplier_payment")) {
+    if (error.code === "PGRST202" || error.code === "PGRST205" || error.message?.includes("record_supplier_payment")) {
       return {
         error:
           "سداد المورد غير متاح حاليًا. يلزم تحديث قاعدة البيانات (009).",
       };
     }
 
-    return { error: error.message.replace(/^.*ERROR:\s*/i, "") };
+    return { error: (error.message ?? "تعذر تسجيل سداد المورد.").replace(/^.*ERROR:\s*/i, "") };
   }
 
   await afterSuccessfulMutation("record_supplier_payment");

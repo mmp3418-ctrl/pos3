@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isTransient } from "@/lib/offline/remote";
+import { callPosRpc, isMissingRpc, observePosTable } from "@/lib/supabasePosClient";
 import { CANONICAL_SETTINGS_ID } from "@/lib/settings/canonical-row";
 import type { SettingsPatch } from "@/lib/settings/columns";
 import type { WriteOutcome } from "@/lib/settings/remote-write";
@@ -27,10 +28,10 @@ export function isMissingSettingsFunction(error: RpcError | null, status?: numbe
     return false;
   }
   const message = `${error?.message ?? ""} ${error?.details ?? ""}`;
-  if (code === "PGRST202" || code === "42883" || /could not find the function/i.test(message)) {
+  if (code === "PGRST202" || code === "PGRST205" || code === "42883" || /could not find the (function|table)/i.test(message)) {
     return true;
   }
-  return status === 404;
+  return status === 404 || isMissingRpc(error, status);
 }
 
 function compactColumns(payload: SettingsPatch): SettingsPatch {
@@ -110,18 +111,30 @@ async function writeSettingsRow(
   row: SettingsPatch,
   timeout: () => AbortSignal,
 ): Promise<WriteOutcome> {
-  const written = await db.from("store_settings").upsert(row, { onConflict: "id" }).select("id").abortSignal(timeout());
+  const written = await observePosTable(
+    "store_settings",
+    db.from("store_settings").upsert(row, { onConflict: "id" }).select("id").abortSignal(timeout()),
+    row,
+  );
   if (!written.error && written.data?.length) {
     return { ok: true };
   }
 
   const { id, ...columns } = row;
-  const updated = await db.from("store_settings").update(columns).eq("id", id).select("id").abortSignal(timeout());
+  const updated = await observePosTable(
+    "store_settings",
+    db.from("store_settings").update(columns).eq("id", id).select("id").abortSignal(timeout()),
+    columns,
+  );
   if (!updated.error && updated.data?.length) {
     return { ok: true };
   }
 
-  const inserted = await db.from("store_settings").insert(row).select("id").abortSignal(timeout());
+  const inserted = await observePosTable(
+    "store_settings",
+    db.from("store_settings").insert(row).select("id").abortSignal(timeout()),
+    row,
+  );
   if (!inserted.error && inserted.data?.length) {
     return { ok: true };
   }
@@ -195,7 +208,7 @@ export async function syncStoreSettings(
 
   for (const name of STORE_SETTINGS_RPCS) {
     for (const args of storeSettingsArgShapes(name, payload)) {
-      const response = (await db.rpc(name, args).abortSignal(timeout())) as RpcResult;
+      const response = (await callPosRpc(db, name, args as Record<string, unknown>, timeout())) as RpcResult;
       logAttempt(name, args, response.error, response.status);
       if (response.error && isMissingSettingsFunction(response.error, response.status)) {
         lastMissing = response.error;

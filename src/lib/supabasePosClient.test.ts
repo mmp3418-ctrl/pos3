@@ -10,15 +10,32 @@ import {
   passwordArgSets,
   passwordRpcNames,
   redactPosParams,
+  sanitizePosPayload,
 } from "./supabasePosClient";
 
-test("password fallback starts with the primary RPC and known parameter shapes", () => {
-  assert.deepEqual([...passwordRpcNames(false)], ["change_pos_user_password", "reset_pos_user_password", "update_pos_user"]);
-  assert.deepEqual([...passwordRpcNames(true)], ["reset_pos_user_password", "change_pos_user_password", "update_pos_user"]);
+test("password fallback starts with change_pos_user_password and the requested alternates", () => {
+  assert.deepEqual([...passwordRpcNames(false)], [
+    "change_pos_user_password",
+    "reset_pos_user_password",
+    "set_pos_user_password",
+    "update_pos_user_password",
+  ]);
+  assert.deepEqual([...passwordRpcNames(true)], [...POS_RPC.password]);
   const shapes = passwordArgSets({ actorId: "a1", userId: "u1", newPassword: "secret" });
   assert.deepEqual(shapes[0], { p_target_id: "u1", p_actor_id: "a1", p_new_password: "secret" });
   assert.ok(shapes.some((shape) => shape.p_user_id === "u1" && shape.p_new_password === "secret"));
   assert.ok(shapes.some((shape) => shape.user_id === "u1" && shape.new_password === "secret"));
+});
+
+test("empty UUID and FK strings become null and numeric fields get defaults", () => {
+  assert.deepEqual(
+    sanitizePosPayload({ id: "p1", category_id: "", sale_price: "", stock_qty: null, name: "شاي" }),
+    { id: "p1", category_id: null, sale_price: "0", stock_qty: "0", name: "شاي" },
+  );
+  assert.deepEqual(
+    sanitizePosPayload({ p_payload: { id: "s1", customer_id: "", shift_id: "sh1", paid_amount: "" } }),
+    { p_payload: { id: "s1", customer_id: null, shift_id: "sh1", paid_amount: "0" } },
+  );
 });
 
 test("PGRST205, 404 and missing-function answers trigger fallback", () => {
@@ -44,5 +61,5 @@ test("diagnostics redact passwords and keep the exact endpoint and code", () => 
     endpoint: "/rest/v1/rpc/upsert_product_sync",
     code: "PGRST205",
   });
-  assert.deepEqual([...POS_RPC.product], ["upsert_product_sync", "save_product", "upsert_product", "sync_pos_outbox_item"]);
+  assert.deepEqual([...POS_RPC.product], ["upsert_product_sync", "sync_pos_outbox_item"]);
 });

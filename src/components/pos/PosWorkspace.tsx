@@ -168,7 +168,6 @@ export function PosWorkspace({
   const checkoutAttempt = useRef<{ cart: string; key: string } | null>(null);
   const sync = useOfflineSync();
   const offlineCount = sync.items.filter((item) => item.kind === "sale_complete").length + sync.legacySales;
-  const offlineError = sync.items.find((item) => item.kind === "sale_complete" && item.error)?.error ?? null;
 
   const subtotalMinor = useMemo(() => sumCartSubtotal(items), [items]);
   const discountResolved = useMemo(
@@ -834,7 +833,7 @@ export function PosWorkspace({
               {offlineCount > 0 ? (
                 <div className="flex min-w-0 flex-wrap items-center gap-3">
                   <p role="status" className="text-sm text-zinc-900 tabular-nums font-medium">
-                    {`فواتير بانتظار المزامنة: ${offlineCount}${offlineError ? ` · ${offlineError}` : ""}`}
+                    {`فواتير بانتظار المزامنة: ${offlineCount}`}
                   </p>
                   {sync.online ? (
                     <button

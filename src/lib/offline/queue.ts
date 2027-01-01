@@ -187,7 +187,7 @@ export async function drainQueue(items: SyncItem[], handlers: DrainHandlers): Pr
         uncertain: outcome.uncertain === true,
       });
       interrupted = true;
-      if (handlers.offline?.() || outcome.final || !isIndependent(original)) {
+      if (handlers.offline?.() || outcome.final) {
         return { synced, interrupted: true };
       }
       retryLanes.add(laneOf(original));

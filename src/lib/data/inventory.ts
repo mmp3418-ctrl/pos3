@@ -8,6 +8,8 @@ import { loadProductsModule as readProductsModule } from "@/lib/products/catalog
 import { getProductErrorMessage } from "@/lib/products/errors";
 import { normalizeBarcodeInput } from "@/lib/utils";
 import type { AdjustStockArgs, UserRole } from "@/types/database";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function loadProductsModule(db: AppDb, role: UserRole) {
   return readProductsModule(await readerFor(db, ["categories", "products"]), role);
@@ -236,7 +238,7 @@ export async function adjustStock(
   if (local) {
     return local;
   }
-  const { error } = await db.rpc("adjust_stock", args);
+  const { error } = await callPosRpc(db as unknown as SupabaseClient, "adjust_stock", args as unknown as Record<string, unknown>);
 
   if (error) {
     return { error: getProductErrorMessage(error, "تعذر تعديل المخزون.") };

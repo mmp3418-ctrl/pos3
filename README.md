@@ -254,8 +254,10 @@ npm run dev
 | `has_pos_users` | لا شيء | `true` عند وجود مستخدم. إن غابت الدالة يُستخدم `list_pos_users` ثم جدول `pos_users` |
 | `list_pos_users` | لا شيء | مصفوفة مستخدمين مع `permissions`. إن غابت تُجرَّب `list_users` ثم تُقرأ الأعمدة الآمنة من `pos_users` |
 | `update_pos_user` | `p_target_id`, `p_actor_id` واختياريًا `p_full_name`, `p_role`, `p_permissions`, `p_is_active` | `{ ok }`. إن غابت تُجرَّب `pos_update_user` ثم تحديث صف `pos_users` |
-| `change_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` أو `user_id`/`new_password` | تغيير كلمة مرور الحساب الحالي. يُنتقل للبديل فقط عند `PGRST205` أو `404` أو غياب الدالة |
-| `reset_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` أو `user_id`/`new_password` | إعادة تعيين كلمة مرور مستخدم. إن غابت الدالتان تُستخدم `update_pos_user` مع `p_new_password`. إن فشلت كل المحاولات تُعرض اسم الدالة ورمز PostgREST والرسالة |
+| `change_pos_user_password` | `p_new_password` مع `p_target_id` أو `p_user_id` أو `user_id`/`new_password` | الدالة الأساسية لتغيير كلمة المرور. يُنتقل للبديل فقط عند `PGRST205` أو `404` أو غياب الدالة |
+| `reset_pos_user_password` | نفس أشكال كلمة المرور | بديل أول |
+| `set_pos_user_password` | نفس أشكال كلمة المرور | بديل ثانٍ |
+| `update_pos_user_password` | نفس أشكال كلمة المرور | بديل أخير. إن فشلت كل المحاولات تُعرض اسم الدالة ورمز PostgREST والرسالة |
 | `reset_system` | للمدير: `p_confirmation`, `p_keep_profiles` | `{ ok }` |
 | `GET /api/settings/health` | جلسة مسجّلة | نتائج الفحص الذاتي |
 
@@ -354,10 +356,10 @@ npm run dev
 
 | العملية | طريقة المزامنة بعد الترحيل 021 |
 | --- | --- |
-| إضافة منتج أو تعديله | `upsert_product_sync` ثم `save_product` أو `upsert_product` إن وُجدت، وعند `PGRST205` تُجرَّب `sync_pos_outbox_item` ثم `upsert` في `products` مع تجاهل المعرّفات الفارغة وضبط القيم الرقمية، وفحص تكرار الباركود |
+| إضافة منتج أو تعديله | `upsert_product_sync` ثم `sync_pos_outbox_item` عند غياب الدالة، وإلا `upsert` في `products`. تُحوَّل معرّفات UUID/FK الفارغة إلى `null` وتُضبط القيم الرقمية |
 | إضافة عميل أو مصروف | `upsert` على `client_sync_id` |
-| فتح وردية وإغلاقها | `upsert_shift_sync` ثم `upsert` في `shifts` حسب `client_sync_id` عند غياب الدالة |
-| البيع | `create_sale_atomic(p_payload)` إن وُجدت، وإلا دوال الإتمام الحالية، ثم `upsert` في `sales` حسب `idempotency_key` |
+| فتح وردية وإغلاقها | `upsert_shift_sync` ثم `sync_pos_outbox_item` ثم `upsert` في `shifts` حسب `client_sync_id` |
+| البيع | `create_sale_atomic(p_payload)` ثم `sync_pos_outbox_item`، وإلا دوال الإتمام الحالية، ثم `upsert` في `sales` حسب `idempotency_key` |
 | المرتجع والتحصيل وتسوية المخزون | `sync_operation(p_key, p_kind, p_payload)` بالنوع `sale_refund` أو `customer_payment` أو `stock_adjust` |
 | إضافة مورد | `upsert` على `client_sync_id` |
 | الشراء وسداد المورد | `complete_purchase` و`record_supplier_payment`، أو `sync_operation` على المخطط المختصر |

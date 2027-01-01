@@ -410,8 +410,7 @@ async function setPosUserPassword(
   db: AppDb,
   input: { actorId: string; userId: string; newPassword: string },
 ): Promise<{ ok: true } | Failure> {
-  const reset = input.actorId !== input.userId;
-  const names = passwordRpcNames(reset);
+  const names = passwordRpcNames(input.actorId !== input.userId);
   const argSets = passwordArgSets(input);
   const failures: string[] = [];
   for (const name of names) {

@@ -8,6 +8,8 @@ import { submitOperation } from "@/lib/offline/engine";
 import { readerFor } from "@/lib/offline/reader";
 import { isMissingColumn } from "@/lib/sales/schema";
 import { createClient } from "@/lib/supabase/client";
+import { callPosRpc } from "@/lib/supabasePosClient";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function loadCustomersModule(db: AppDb) {
   return readCustomersModule(await readerFor(db, ["customers"]));
@@ -103,7 +105,7 @@ export async function recordCustomerPayment(
     return { error: local.error };
   }
 
-  const { error } = await db.rpc("record_customer_payment", {
+  const { error } = await callPosRpc(db as unknown as SupabaseClient, "record_customer_payment", {
     p_customer_id: input.customerId,
     p_amount: input.amount,
     p_payment_method: input.paymentMethod,

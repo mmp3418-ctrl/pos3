@@ -8,7 +8,7 @@ import { deadline, describeRemoteError, isMissingFunction, isTransient, mayHaveA
 import type { MirrorMeta } from "@/lib/offline/store";
 import type { MirroredTable } from "@/lib/offline/tables";
 import { createSyncClient } from "@/lib/supabase/client";
-import { callPosRpc, formatPosFailure, logPosFailure, tableEndpoint } from "@/lib/supabasePosClient";
+import { callPosRpc, formatPosFailure, logPosFailure, sanitizePosPayload, tableEndpoint } from "@/lib/supabasePosClient";
 import { normalizeBarcodeInput } from "@/lib/utils";
 
 type Fields = Record<string, unknown>;
@@ -162,34 +162,8 @@ async function update(table: MirroredTable, id: string, fields: Fields): Promise
 
 const CODES = { barcode: "هذا الباركود مستخدم لصنف آخر.", sku: "رمز الصنف (SKU) مستخدم لصنف آخر." } as const;
 
-const NUMERIC_DEFAULTS = [
-  "sale_price",
-  "cost_price",
-  "wholesale_price",
-  "stock_qty",
-  "min_stock_alert",
-  "opening_stock",
-  "discount",
-  "paid_amount",
-  "amount",
-  "opening_cash",
-  "closing_cash",
-  "qty",
-] as const;
-
 function stripEmptyForeignKeys(fields: Fields): Fields {
-  const next = { ...fields };
-  for (const [key, value] of Object.entries(next)) {
-    if ((key === "id" || key.endsWith("_id")) && (value === "" || value === undefined || (key === "category_id" && value === null))) {
-      delete next[key];
-    }
-  }
-  for (const key of NUMERIC_DEFAULTS) {
-    if (next[key] === "" || next[key] === null) {
-      next[key] = "0";
-    }
-  }
-  return next;
+  return sanitizePosPayload(fields);
 }
 
 async function tryProductRpc(id: string, fields: Fields, openingStock?: string): Promise<boolean> {
@@ -362,7 +336,7 @@ export async function hasAtomicSale(): Promise<boolean | null> {
 
 async function recordSale(key: string, p: OperationPayloads["sale_complete"], actorId: string | null, full: boolean): Promise<unknown> {
   const base = { p_shift_id: p.shift_id, p_discount: p.discount, p_payment_method: p.payment_method, p_items: p.items, p_customer_id: p.customer_id };
-  const atomic = await rpc("create_sale_atomic", { p_payload: salePayload(key, p, actorId) });
+  const atomic = await rpc("create_sale_atomic", { p_payload: sanitizePosPayload(salePayload(key, p, actorId)) });
   const stockRejected = (value: unknown) => /stock|insufficient|المخزون/i.test(typeof value === "string" ? value : JSON.stringify(value ?? ""));
   if (!atomic.error) {
     try {
@@ -399,6 +373,19 @@ async function recordSale(key: string, p: OperationPayloads["sale_complete"], ac
   } catch (error) {
     if (!(error instanceof Stop) || error.outcome.status === "retry") {
       throw error;
+    }
+    const outbox = await rpc("sync_pos_outbox_item", {
+      p_payload: sanitizePosPayload({
+        kind: "sale_complete",
+        idempotency_key: key,
+        ...salePayload(key, p, actorId),
+      }),
+    });
+    if (!outbox.error) {
+      return confirmed(outbox.data);
+    }
+    if (!isMissingFunction(outbox) && outbox.error?.code !== "PGRST205") {
+      throw failure(outbox);
     }
     return upsertSaleByKey(key, p, actorId);
   }
@@ -624,6 +611,16 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
       } else if (!isMissingFunction(response) && !isBrokenFunction(response.error)) {
         throw failure(response);
       }
+      const openOutbox = await rpc("sync_pos_outbox_item", {
+        p_payload: sanitizePosPayload({ ...p, kind: "shift_open" }),
+      });
+      if (!openOutbox.error) {
+        const remoteId = shiftAnswer(accepted(openOutbox.data)) ?? p.id;
+        return synced({ shift_id: remoteId }, mapping(p.id, remoteId));
+      }
+      if (!isMissingFunction(openOutbox) && openOutbox.error?.code !== "PGRST205") {
+        throw failure(openOutbox);
+      }
       const id = await upsertShiftByClientKey({
         id: p.id,
         client_sync_id: p.id,
@@ -665,6 +662,16 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
         }
       } else if (!isMissingFunction(response) && !isBrokenFunction(response.error)) {
         throw failure(response);
+      }
+      const closeOutbox = await rpc("sync_pos_outbox_item", {
+        p_payload: sanitizePosPayload({ ...p, kind: "shift_close", client_sync_id: closeKey }),
+      });
+      if (!closeOutbox.error) {
+        accepted(closeOutbox.data);
+        return synced(rpcBody(closeOutbox.data));
+      }
+      if (!isMissingFunction(closeOutbox) && closeOutbox.error?.code !== "PGRST205") {
+        throw failure(closeOutbox);
       }
       await upsertShiftByClientKey({
         id: p.id,

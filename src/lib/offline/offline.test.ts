@@ -163,6 +163,15 @@ test("a failed product create does not block a later sale or return", async () =
   assert.deepEqual(h.sent, ["p", "s"]);
 });
 
+test("a product retry does not block a later sale", async () => {
+  const tables = seed();
+  const product = run(tables, { kind: "product_update", payload: { id: "p1", fields: { name: "شاي أخضر" } } }, admin, "p");
+  const nextSale = run(tables, sale("s", 1, "10"), admin, "s");
+  const h = harness([product, nextSale], { p: { status: "retry", error: "net" } });
+  assert.equal((await drainQueue([product, nextSale], h.handlers)).interrupted, true);
+  assert.deepEqual(h.sent, ["p", "p", "p", "s"]);
+});
+
 test("network failures retry three times, then stop the run", async () => {
   const tables = seed();
   const a = run(tables, sale("a", 1, "10"), admin, "a");

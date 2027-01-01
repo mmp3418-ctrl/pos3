@@ -1,6 +1,7 @@
 import { isOnline } from "@/lib/offline/connectivity";
 import { deadline, isMissingFunction, isMissingTable, observe } from "@/lib/offline/remote";
 import { createSyncClient } from "@/lib/supabase/client";
+import { callPosRpc } from "@/lib/supabasePosClient";
 import {
   hydratePinnedState,
   loadPinnedState,
@@ -30,7 +31,7 @@ function unavailable(code: string | undefined, status: number): boolean {
 
 async function pullRemote(): Promise<PinnedState | null> {
   const client = createSyncClient();
-  const response = observe(await client.rpc("list_pinned_pos_items").abortSignal(deadline()));
+  const response = observe(await callPosRpc(client, "list_pinned_pos_items", undefined, deadline()));
   if (response.error) {
     if (unavailable(response.error.code, response.status) || isMissingFunction(response) || isMissingTable(response)) {
       return null;
@@ -44,10 +45,10 @@ async function pushRemote(state: PinnedState): Promise<PinnedState | null> {
   const client = createSyncClient();
   const items = state.items.map((item) => ({ product_id: item.product_id, sort_order: item.sort_order }));
   let response = observe(
-    await client.rpc("save_pinned_pos_items", { p_items: items, p_updated_at: state.updated_at }).abortSignal(deadline()),
+    await callPosRpc(client, "save_pinned_pos_items", { p_items: items, p_updated_at: state.updated_at }, deadline()),
   );
   if (response.error && isMissingFunction(response)) {
-    response = observe(await client.rpc("save_pinned_pos_items", { p_items: items }).abortSignal(deadline()));
+    response = observe(await callPosRpc(client, "save_pinned_pos_items", { p_items: items }, deadline()));
   }
   if (response.error) {
     if (unavailable(response.error.code, response.status) || isMissingFunction(response) || isMissingTable(response)) {

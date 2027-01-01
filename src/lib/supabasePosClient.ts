@@ -7,13 +7,34 @@ export const POS_RPC = {
   listUsers: ["list_pos_users", "list_users", "pos_list_users"] as const,
   createUser: ["create_pos_user", "create_user", "pos_create_user"] as const,
   updateUser: ["update_pos_user", "pos_update_user"] as const,
-  changePassword: ["change_pos_user_password", "reset_pos_user_password", "update_pos_user"] as const,
-  resetPassword: ["reset_pos_user_password", "change_pos_user_password", "update_pos_user"] as const,
-  product: ["upsert_product_sync", "save_product", "upsert_product", "sync_pos_outbox_item"] as const,
-  sale: ["create_sale_atomic", "complete_sale_instant", "complete_sale_instant_keyed", "complete_sale"] as const,
-  shift: ["upsert_shift_sync"] as const,
-  outbox: ["sync_operation", "sync_pos_outbox_item"] as const,
+  password: [
+    "change_pos_user_password",
+    "reset_pos_user_password",
+    "set_pos_user_password",
+    "update_pos_user_password",
+  ] as const,
+  product: ["upsert_product_sync", "sync_pos_outbox_item"] as const,
+  sale: ["create_sale_atomic", "sync_pos_outbox_item"] as const,
+  shift: ["upsert_shift_sync", "sync_pos_outbox_item"] as const,
+  settings: ["upsert_store_settings_sync", "upsert_store_settings", "save_store_settings"] as const,
+  outbox: ["sync_pos_outbox_item", "sync_operation"] as const,
 };
+
+export const POS_NUMERIC_DEFAULTS = [
+  "sale_price",
+  "cost_price",
+  "wholesale_price",
+  "stock_qty",
+  "min_stock_alert",
+  "opening_stock",
+  "discount",
+  "paid_amount",
+  "amount",
+  "opening_cash",
+  "closing_cash",
+  "qty",
+  "tax_rate",
+] as const;
 
 export type PosRpcError = {
   code?: string;
@@ -29,6 +50,7 @@ export type PosRpcResult = {
 };
 
 const SECRET_KEYS = /password|token|secret|authorization|anon|key/i;
+const UUID_KEYS = /^(id|.+_id)$/;
 
 export function redactPosParams(params: unknown): unknown {
   if (Array.isArray(params)) {
@@ -43,6 +65,39 @@ export function redactPosParams(params: unknown): unknown {
       SECRET_KEYS.test(key) ? "[redacted]" : redactPosParams(value),
     ]),
   );
+}
+
+function sanitizeNested(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? sanitizePosPayload(item as Record<string, unknown>)
+        : item,
+    );
+  }
+  if (value && typeof value === "object") {
+    return sanitizePosPayload(value as Record<string, unknown>);
+  }
+  return value;
+}
+
+/** Empty UUID/FK strings become null; empty numeric fields take a zero default. */
+export function sanitizePosPayload<T extends Record<string, unknown>>(fields: T): T {
+  const next: Record<string, unknown> = { ...fields };
+  for (const [key, value] of Object.entries(next)) {
+    next[key] = sanitizeNested(value);
+    if (UUID_KEYS.test(key) && (next[key] === "" || next[key] === undefined)) {
+      next[key] = null;
+    }
+  }
+  for (const key of POS_NUMERIC_DEFAULTS) {
+    if (next[key] === "" || next[key] === null || next[key] === undefined) {
+      if (key in fields || next[key] === "") {
+        next[key] = "0";
+      }
+    }
+  }
+  return next as T;
 }
 
 export function isMissingRpc(error: PosRpcError | null | undefined, status = 0): boolean {
@@ -100,8 +155,9 @@ export async function callPosRpc(
   signal?: AbortSignal,
 ): Promise<PosRpcResult> {
   const endpoint = `/rest/v1/rpc/${name}`;
+  const safeParams = params ? sanitizePosPayload(params) : undefined;
   try {
-    const request = params ? client.rpc(name, params) : client.rpc(name);
+    const request = safeParams ? client.rpc(name, safeParams) : client.rpc(name);
     const result = (await (signal ? request.abortSignal(signal) : request)) as {
       data: unknown;
       error: PosRpcError | null;
@@ -110,7 +166,7 @@ export async function callPosRpc(
     if (result.error) {
       logPosFailure({
         endpoint,
-        params,
+        params: safeParams,
         status: result.status,
         code: result.error.code,
         message: result.error.message,
@@ -119,7 +175,7 @@ export async function callPosRpc(
     return { ...result, endpoint };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logPosFailure({ endpoint, params, status: 0, message });
+    logPosFailure({ endpoint, params: safeParams, status: 0, message });
     return { data: null, error: { message }, status: 0, endpoint };
   }
 }
@@ -146,6 +202,25 @@ export function logPosTableFailure(
   });
 }
 
+export async function observePosTable<T extends { data: unknown; error: PosRpcError | null; status: number }>(
+  table: string,
+  request: PromiseLike<T>,
+  params?: unknown,
+): Promise<T & { endpoint: string }> {
+  const endpoint = tableEndpoint(table);
+  try {
+    const result = await request;
+    if (result.error) {
+      logPosTableFailure(table, result.error, result.status, params);
+    }
+    return Object.assign(result, { endpoint });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logPosFailure({ endpoint, params, status: 0, message });
+    return { data: null, error: { message }, status: 0, endpoint } as T & { endpoint: string };
+  }
+}
+
 export function parseSyncFailure(error: string | null | undefined): { endpoint: string | null; code: string | null } {
   if (!error) {
     return { endpoint: null, code: null };
@@ -170,6 +245,6 @@ export function passwordArgSets(input: {
   ];
 }
 
-export function passwordRpcNames(reset: boolean): readonly string[] {
-  return reset ? POS_RPC.resetPassword : POS_RPC.changePassword;
+export function passwordRpcNames(_reset = false): readonly string[] {
+  return POS_RPC.password;
 }

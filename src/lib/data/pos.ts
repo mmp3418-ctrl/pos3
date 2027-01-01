@@ -9,7 +9,7 @@ import { loadPosCatalog as readPosCatalog } from "@/lib/pos/catalog";
 import { getSaleErrorMessage } from "@/lib/pos/errors";
 import { parseCompleteSaleResult } from "@/lib/pos/sale-result";
 import { persistInvoiceSnapshot } from "@/lib/data/invoice-snapshot";
-import { callPosRpc } from "@/lib/supabasePosClient";
+import { callPosRpc, sanitizePosPayload } from "@/lib/supabasePosClient";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { InvoiceIdentitySnapshot } from "@/lib/pos/types";
 import type {
@@ -147,7 +147,7 @@ async function completeSaleAtomic(
     created_at: new Date().toISOString(),
   };
   const { data, error } = await callPosRpc(db as unknown as SupabaseClient, "create_sale_atomic", {
-    p_payload: salePayload(key, payload, readPosSession()?.user.id ?? null) as Json,
+    p_payload: sanitizePosPayload(salePayload(key, payload, readPosSession()?.user.id ?? null) as Record<string, unknown>) as Json,
   });
   if (error) {
     return isMissingRpc(error, "create_sale_atomic") || isBrokenFunction(error)
