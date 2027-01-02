@@ -1,6 +1,9 @@
 "use client";
 
+import { Menu, Search } from "lucide-react";
+
 import { ConnectionStatus } from "@/components/ui/ConnectionStatus";
+import { Icon } from "@/components/ui/Icon";
 import type { DatePreset } from "@/lib/dates";
 import { searchPlaceholder, type PageKey } from "@/lib/pages";
 
@@ -41,17 +44,19 @@ export function AppTopBar({
           <button
             type="button"
             onClick={onMenu}
-            className="min-h-11 shrink-0 rounded-xl border border-frame-line px-3 text-sm font-medium text-white lg:hidden"
+            aria-label="القائمة"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-frame-line text-white lg:hidden"
           >
-            القائمة
+            <Icon icon={Menu} size={20} />
           </button>
-          <label className="min-w-0 flex-1">
+          <label className="relative min-w-0 flex-1">
             <span className="sr-only">{searchPlaceholder(page)}</span>
+            <Icon icon={Search} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               value={search}
               onChange={(event) => onSearch(event.target.value)}
               placeholder={searchPlaceholder(page)}
-              className="min-h-11 w-full rounded-xl border border-frame-line bg-frame px-3 text-sm text-white placeholder:text-zinc-500"
+              className="min-h-11 w-full rounded-xl border border-frame-line bg-frame ps-10 pe-3 text-sm text-white placeholder:text-zinc-400"
             />
           </label>
           <div className="shrink-0 lg:hidden">

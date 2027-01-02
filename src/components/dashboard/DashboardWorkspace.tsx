@@ -1,11 +1,14 @@
 "use client";
 
+import { Printer, ReceiptText, TrendingUp, Undo2, Wallet } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Toast } from "@/components/pos/Toast";
 import { ReceiptPreview } from "@/components/receipt/ReceiptPreview";
 import { useShell } from "@/components/shell/ShellContext";
 import { AreaChart } from "@/components/ui/AreaChart";
 import { DonutChart } from "@/components/ui/DonutChart";
+import { Icon } from "@/components/ui/Icon";
 import { Sparkline } from "@/components/ui/Sparkline";
 import { fetchProducts, readCachedProducts, subscribeProducts } from "@/lib/catalog";
 import {
@@ -34,6 +37,7 @@ export function DashboardWorkspace() {
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<"revenue" | "orders">("revenue");
   const [printSale, setPrintSale] = useState<SalePayload | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const products = useMemo(() => readCachedProducts(), [tick]);
 
@@ -77,8 +81,9 @@ export function DashboardWorkspace() {
         sale: printSale,
         settings: readSettings(),
         node: printRef.current,
-      }).then(() => {
+      }).then((result) => {
         if (!cancelled) {
+          setNotice(result.notice);
           setPrintSale(null);
         }
       });
@@ -88,6 +93,14 @@ export function DashboardWorkspace() {
       window.clearTimeout(timer);
     };
   }, [printSale]);
+
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const previous = previousRange(range.from, range.to);
   const returns = readReturns();
@@ -115,6 +128,7 @@ export function DashboardWorkspace() {
   const cards = [
     {
       key: "sales",
+      icon: TrendingUp,
       label: "إجمالي المبيعات",
       value: ready ? formatLyd(current.sales) : "…",
       delta: ready ? deltaPercent(current.sales, prior.sales) : null,
@@ -123,6 +137,7 @@ export function DashboardWorkspace() {
     },
     {
       key: "invoices",
+      icon: ReceiptText,
       label: "عدد الفواتير",
       value: ready ? String(current.invoices) : "…",
       delta: ready ? deltaPercent(current.invoices, prior.invoices) : null,
@@ -131,6 +146,7 @@ export function DashboardWorkspace() {
     },
     {
       key: "expenses",
+      icon: Wallet,
       label: "المصروفات",
       value: ready ? formatLyd(current.expenses) : "…",
       delta: ready ? deltaPercent(current.expenses, prior.expenses) : null,
@@ -139,6 +155,7 @@ export function DashboardWorkspace() {
     },
     {
       key: "returns",
+      icon: Undo2,
       label: "المرتجعات",
       value: ready ? formatLyd(current.returns) : "…",
       delta: ready ? deltaPercent(current.returns, prior.returns) : null,
@@ -159,7 +176,10 @@ export function DashboardWorkspace() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className={`text-sm ${card.featured ? "text-zinc-300" : "text-muted"}`}>{card.label}</h2>
+                <h2 className={`flex items-center gap-2 text-sm ${card.featured ? "text-zinc-300" : "text-muted"}`}>
+                  <Icon icon={card.icon} />
+                  {card.label}
+                </h2>
                 <p className="mt-2 text-2xl font-semibold tabular-nums">{card.value}</p>
                 <p className={`mt-1 text-xs tabular-nums ${card.featured ? "text-zinc-400" : "text-muted"}`}>
                   {formatDelta(card.delta)}
@@ -243,8 +263,9 @@ export function DashboardWorkspace() {
                     <button
                       type="button"
                       onClick={() => setPrintSale(sale)}
-                      className="min-h-10 rounded-xl border border-line px-3 text-xs font-medium"
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line px-3 text-xs font-medium"
                     >
+                      <Icon icon={Printer} />
                       طباعة
                     </button>
                   </div>
@@ -300,6 +321,7 @@ export function DashboardWorkspace() {
       <div className="hidden">
         <div ref={printRef}>{printSale ? <ReceiptPreview settings={readSettings()} sale={printSale} /> : null}</div>
       </div>
+      <Toast message={notice} />
     </div>
   );
 }

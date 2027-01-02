@@ -1,5 +1,9 @@
 "use client";
 
+import { Banknote, CreditCard, Landmark, Split, X } from "lucide-react";
+
+import { Icon } from "@/components/ui/Icon";
+
 export function PaymentActions({
   pending,
   empty,
@@ -24,40 +28,45 @@ export function PaymentActions({
         type="button"
         disabled={locked}
         onClick={onCash}
-        className="min-h-12 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
       >
+        <Icon icon={Banknote} />
         نقداً
       </button>
       <button
         type="button"
         disabled={locked}
         onClick={onCard}
-        className="min-h-12 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
       >
+        <Icon icon={CreditCard} />
         بطاقة
       </button>
       <button
         type="button"
         disabled={locked}
         onClick={onBank}
-        className="min-h-12 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
       >
+        <Icon icon={Landmark} />
         تحويل مصرفي
       </button>
       <button
         type="button"
         disabled={locked}
         onClick={onSplit}
-        className="min-h-12 rounded-xl border border-line px-2 text-sm font-semibold text-ink disabled:opacity-60"
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line px-2 text-sm font-semibold text-ink disabled:opacity-60"
       >
+        <Icon icon={Split} />
         تقسيم
       </button>
       <button
         type="button"
         disabled={pending}
         onClick={onCancel}
-        className="col-span-2 min-h-12 rounded-xl border border-line px-2 text-sm font-medium text-ink disabled:opacity-60"
+        className="col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line px-2 text-sm font-medium text-ink disabled:opacity-60"
       >
+        <Icon icon={X} />
         إلغاء
       </button>
     </div>

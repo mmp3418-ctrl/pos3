@@ -1,5 +1,15 @@
 import { CAFE_ADDRESS, CAFE_NAME } from "@/lib/cafe";
 import { readJson, writeJson } from "@/lib/json-store";
+import {
+  activeReceiptPrinter,
+  DEFAULT_PRINT_BRIDGE_URL,
+  legacyPrinters,
+  mapCopies,
+  mapPort,
+  mapPrinters,
+  type PrinterCopies,
+  type PrinterProfile,
+} from "@/lib/printers";
 import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
 import { pickRemoteOrCache } from "@/lib/sync-logic";
@@ -7,12 +17,14 @@ import { commitOp, deviceId, pendingOf } from "@/lib/syncEngine";
 
 export const SETTINGS_KEY = "cafe7070.settings";
 export const SETTINGS_CHANGED_EVENT = "cafe7070-settings-changed";
+/** Last JSON columns read from the server, so a save keeps keys this client does not know. */
+const SETTINGS_BASE_KEY = "cafe7070.settings.base";
 
 export type PaperWidth = "80mm" | "58mm";
 export type PrintMode = "silent_bridge" | "network_escpos" | "browser_silent_iframe" | "disabled";
-export type PrintCopies = 1 | 2 | 3;
+export type PrintCopies = PrinterCopies;
 
-export const DEFAULT_PRINT_BRIDGE_URL = "http://127.0.0.1:9100";
+export { DEFAULT_PRINT_BRIDGE_URL };
 
 export type CafeSettings = {
   business_name: string;
@@ -40,6 +52,8 @@ export type CafeSettings = {
   show_cashier: boolean;
   show_payment_breakdown: boolean;
   auto_print: boolean;
+  printers: PrinterProfile[];
+  active_printer_id: string;
 };
 
 export const DEFAULT_SETTINGS: CafeSettings = {
@@ -68,6 +82,8 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   show_cashier: true,
   show_payment_breakdown: true,
   auto_print: true,
+  printers: [],
+  active_printer_id: "",
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -110,20 +126,32 @@ export function mapPrintMode(source: Record<string, unknown>): PrintMode {
   return source.silent_print === false ? "browser_silent_iframe" : "silent_bridge";
 }
 
-function mapCopies(value: unknown): PrintCopies {
-  const copies = Number(value);
-  if (copies === 2 || copies === 3) {
-    return copies;
+function printModeOf(printer: PrinterProfile): PrintMode {
+  if (printer.connection_type === "browser_iframe") {
+    return "browser_silent_iframe";
   }
-  return 1;
+  return printer.connection_type === "network" ? "network_escpos" : "silent_bridge";
 }
 
-function mapPort(value: unknown): number {
-  const port = Number(value);
-  if (Number.isInteger(port) && port > 0 && port <= 65535) {
-    return port;
+/** Projects one printer onto the flat print fields that receipts and ESC/POS read. */
+export function applyPrinter(settings: CafeSettings, printer: PrinterProfile | null): CafeSettings {
+  if (!printer) {
+    return { ...settings, print_mode: "disabled", silent_print: false };
   }
-  return 9100;
+  const print_mode = printModeOf(printer);
+  return {
+    ...settings,
+    print_mode,
+    silent_print: print_mode !== "browser_silent_iframe",
+    receipt_printer: printer.role === "receipt" ? printer.name : settings.receipt_printer,
+    print_bridge_url: printer.bridge_url,
+    printer_host: printer.network.host || settings.printer_host,
+    printer_port: printer.network.port,
+    print_copies: printer.copies,
+    auto_cut: printer.auto_cut,
+    cash_drawer: printer.open_drawer,
+    paper_width: printer.paper_mm === 58 ? "58mm" : "80mm",
+  };
 }
 
 export function mapSettings(row: unknown): CafeSettings {
@@ -133,11 +161,12 @@ export function mapSettings(row: unknown): CafeSettings {
   const hardware = asRecord(data.hardware_settings ?? nested.hardware_settings);
   const source = { ...DEFAULT_SETTINGS, ...data, ...nested, ...invoice, ...hardware } as Record<string, unknown>;
   const print_mode = mapPrintMode(source);
-  return {
+  const storedPrinters = hardware.printers ?? nested.printers ?? data.printers;
+  const flat: CafeSettings = {
     business_name: String(source.business_name ?? DEFAULT_SETTINGS.business_name).trim() || DEFAULT_SETTINGS.business_name,
     address: String(source.address ?? DEFAULT_SETTINGS.address).trim() || DEFAULT_SETTINGS.address,
     phone: String(source.phone ?? ""),
-    tax_id: String(source.tax_id ?? source.tax_number ?? ""),
+    tax_id: String(source.tax_id || source.tax_number || ""),
     currency: String(source.currency ?? DEFAULT_SETTINGS.currency).trim() || DEFAULT_SETTINGS.currency,
     receipt_printer: nestedName(source.receipt_printer, DEFAULT_SETTINGS.receipt_printer),
     label_printer: nestedName(source.label_printer, DEFAULT_SETTINGS.label_printer),
@@ -160,6 +189,72 @@ export function mapSettings(row: unknown): CafeSettings {
     show_cashier: source.show_cashier !== false,
     show_payment_breakdown: source.show_payment_breakdown !== false,
     auto_print: source.auto_print !== false && print_mode !== "disabled",
+    printers: [],
+    active_printer_id: "",
+  };
+  const printers = Array.isArray(storedPrinters)
+    ? mapPrinters(storedPrinters)
+    : legacyPrinters({
+        name: flat.receipt_printer,
+        print_mode: flat.print_mode,
+        bridge_url: flat.print_bridge_url,
+        host: flat.printer_host,
+        port: flat.printer_port,
+        copies: flat.print_copies,
+        auto_cut: flat.auto_cut,
+        open_drawer: flat.cash_drawer,
+        paper_mm: flat.paper_width === "58mm" ? 58 : 80,
+      });
+  const active = activeReceiptPrinter(printers, String(source.active_printer_id ?? ""));
+  const label = printers.find((printer) => printer.enabled && printer.role === "label");
+  return {
+    ...applyPrinter(flat, active),
+    label_printer: label?.name ?? flat.label_printer,
+    printers,
+    active_printer_id: active?.id ?? "",
+  };
+}
+
+/** The server stores `invoice_settings` and `hardware_settings` as JSON; flat keys stay for older clients. */
+export function settingsPayload(settings: CafeSettings, base: unknown): Record<string, unknown> {
+  const invoice = asRecord(asRecord(base).invoice_settings);
+  const hardware = asRecord(asRecord(base).hardware_settings);
+  const { printers, active_printer_id, ...flat } = settings;
+  return {
+    ...flat,
+    tax_number: settings.tax_id,
+    invoice_settings: {
+      ...invoice,
+      header_text: settings.header_text,
+      footer_text: settings.footer_text,
+      paper_width: settings.paper_width,
+      show_address: settings.show_address,
+      show_phone: settings.show_phone,
+      show_tax: settings.show_tax,
+      show_cashier: settings.show_cashier,
+      show_payment_breakdown: settings.show_payment_breakdown,
+      auto_print: settings.auto_print,
+      print_mode: settings.print_mode,
+    },
+    hardware_settings: {
+      ...hardware,
+      printers,
+      active_printer_id,
+      silent_print: settings.silent_print,
+      print_bridge_url: settings.print_bridge_url,
+      cash_drawer: { ...asRecord(hardware.cash_drawer), enabled: settings.cash_drawer },
+      barcode_scanner: { ...asRecord(hardware.barcode_scanner), enabled: settings.barcode_scanner },
+      receipt_printer: {
+        ...asRecord(hardware.receipt_printer),
+        name: settings.receipt_printer,
+        enabled: Boolean(active_printer_id),
+      },
+      label_printer: {
+        ...asRecord(hardware.label_printer),
+        name: settings.label_printer,
+        enabled: printers.some((printer) => printer.enabled && printer.role === "label"),
+      },
+    },
   };
 }
 
@@ -183,7 +278,14 @@ export async function sendSettings(
   const op_key = meta?.op_key?.trim() || crypto.randomUUID();
   const device_id = meta?.device_id?.trim() || deviceId();
   return callRpc("cafe_save_settings", [
-    { p_payload: { ...settings, idempotency_key: op_key, op_key, device_id } },
+    {
+      p_payload: {
+        ...settingsPayload(mapSettings(settings), readJson(SETTINGS_BASE_KEY, {})),
+        idempotency_key: op_key,
+        op_key,
+        device_id,
+      },
+    },
   ]);
 }
 
@@ -191,6 +293,13 @@ export async function fetchSettings(): Promise<CafeSettings> {
   const cached = readSettings();
   const pending = pendingOf("settings");
   const result = await fetchTable("cafe_settings");
+  const row = asRecord(result.rows?.[0]);
+  if (row.id) {
+    writeJson(SETTINGS_BASE_KEY, {
+      invoice_settings: row.invoice_settings,
+      hardware_settings: row.hardware_settings,
+    });
+  }
   const remoteRows = pickRemoteOrCache(result, [cached], (row) => mapSettings(row));
   const remote = remoteRows[0] ?? cached;
   const next = pending.length ? mapSettings(pending[pending.length - 1]?.payload) : remote;

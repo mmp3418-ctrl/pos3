@@ -1,6 +1,10 @@
 "use client";
 
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
+
+import { iconButton } from "@/components/ui/controls";
+import { Icon } from "@/components/ui/Icon";
 
 export function Modal({
   title,
@@ -20,16 +24,17 @@ export function Modal({
         aria-labelledby="modal-title"
         className="relative max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-card p-6"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <h2 id="modal-title" className="text-lg font-semibold text-ink">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium"
+            aria-label="إغلاق"
+            className={iconButton}
           >
-            إغلاق
+            <Icon icon={X} />
           </button>
         </div>
         <div className="mt-4">{children}</div>

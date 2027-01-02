@@ -1,7 +1,9 @@
 "use client";
 
+import { Eye, Plus, Trash2 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/pos/Toast";
 import { Modal } from "@/components/ui/Modal";
 import { fetchProducts, readCachedProducts, subscribeProducts } from "@/lib/catalog";
@@ -205,8 +207,9 @@ export function PurchasesWorkspace() {
                   type="button"
                   disabled={pending || lines.length === 1}
                   onClick={() => setLines((current) => current.filter((_, entryIndex) => entryIndex !== index))}
-                  className="min-h-11 rounded-xl px-3 text-sm text-danger disabled:opacity-40"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm text-danger disabled:opacity-40"
                 >
+                  <Icon icon={Trash2} />
                   حذف
                 </button>
               </div>
@@ -216,8 +219,9 @@ export function PurchasesWorkspace() {
             type="button"
             disabled={pending}
             onClick={() => setLines((current) => [...current, { product_id: "", qty: "1", unit_cost: "" }])}
-            className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium"
           >
+            <Icon icon={Plus} />
             إضافة صنف
           </button>
         </div>
@@ -245,7 +249,8 @@ export function PurchasesWorkspace() {
                     {formatDateTime(row.created_at)} · {PURCHASE_STATUS_LABELS[row.payment_status]}
                   </p>
                   <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(row.total) ?? 0)}</p>
-                  <button type="button" onClick={() => setDetails(row)} className="mt-3 min-h-11 rounded-xl border border-line px-3 text-sm font-medium">
+                  <button type="button" onClick={() => setDetails(row)} className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium">
+                    <Icon icon={Eye} />
                     عرض
                   </button>
                 </li>
@@ -269,7 +274,8 @@ export function PurchasesWorkspace() {
                     <td className="px-5 py-3">{PURCHASE_STATUS_LABELS[row.payment_status]}</td>
                     <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(row.total) ?? 0)}</td>
                     <td className="px-5 py-3">
-                      <button type="button" onClick={() => setDetails(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">
+                      <button type="button" onClick={() => setDetails(row)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium">
+                        <Icon icon={Eye} />
                         عرض
                       </button>
                     </td>

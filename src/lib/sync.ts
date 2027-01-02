@@ -10,6 +10,7 @@ import { fetchSettings, mapSettings, sendSettings, type CafeSettings } from "@/l
 import type { OutboxItem } from "@/lib/sync-logic";
 import {
   deviceId,
+  flushOutbox,
   importOutboxItems,
   MIGRATED_KEY,
   registerSyncHandler,
@@ -112,20 +113,27 @@ function migrateLegacyOutbox(): void {
   writeJson(MIGRATED_KEY, true);
 }
 
+async function hydrateTables(): Promise<void> {
+  await Promise.all([
+    fetchSettings(),
+    fetchUsers(),
+    fetchProducts(),
+    fetchSales(),
+    fetchReturns(),
+    fetchPurchases(),
+    fetchExpenses(),
+  ]);
+}
+
+export async function syncNow(): Promise<void> {
+  await flushOutbox();
+  await hydrateTables();
+}
+
 export async function startCafeSync(): Promise<() => void> {
   migrateLegacyOutbox();
   return startSyncEngine({
-    hydrate: async () => {
-      await Promise.all([
-        fetchSettings(),
-        fetchUsers(),
-        fetchProducts(),
-        fetchSales(),
-        fetchReturns(),
-        fetchPurchases(),
-        fetchExpenses(),
-      ]);
-    },
+    hydrate: hydrateTables,
     onTableChange: (table) => {
       if (table === "cafe_settings") {
         void fetchSettings();

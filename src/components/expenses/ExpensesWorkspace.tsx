@@ -1,7 +1,9 @@
 "use client";
 
+import { Pencil, Trash2 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { Icon } from "@/components/ui/Icon";
 import { ConfirmDialog } from "@/components/pos/ConfirmDialog";
 import { Toast } from "@/components/pos/Toast";
 import { cafeToday } from "@/lib/dates";
@@ -182,8 +184,8 @@ export function ExpensesWorkspace() {
                   </p>
                   <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(row.amount) ?? 0)}</p>
                   <div className="mt-3 flex gap-2">
-                    <button type="button" onClick={() => fill(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">تعديل</button>
-                    <button type="button" onClick={() => setDeleting(row)} className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger">حذف</button>
+                    <button type="button" onClick={() => fill(row)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium"><Icon icon={Pencil} />تعديل</button>
+                    <button type="button" onClick={() => setDeleting(row)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-danger"><Icon icon={Trash2} />حذف</button>
                   </div>
                 </li>
               ))}
@@ -209,8 +211,8 @@ export function ExpensesWorkspace() {
                     <td className="px-5 py-3">{EXPENSE_PAYMENT_LABELS[row.payment_method]}</td>
                     <td className="px-5 py-3">
                       <div className="flex gap-2">
-                        <button type="button" onClick={() => fill(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">تعديل</button>
-                        <button type="button" onClick={() => setDeleting(row)} className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger">حذف</button>
+                        <button type="button" onClick={() => fill(row)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium"><Icon icon={Pencil} />تعديل</button>
+                        <button type="button" onClick={() => setDeleting(row)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-danger"><Icon icon={Trash2} />حذف</button>
                       </div>
                     </td>
                   </tr>

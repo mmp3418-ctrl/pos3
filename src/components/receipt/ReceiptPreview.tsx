@@ -4,6 +4,7 @@ import { invoiceCode } from "@/lib/dashboard";
 import { formatDateTime } from "@/lib/dates";
 import { formatLyd, toMinor } from "@/lib/money";
 import { PAYMENT_LABELS } from "@/lib/reports";
+import { receiptHeader } from "@/lib/escpos";
 import { receiptWidthPx } from "@/lib/print";
 import type { CafeSettings } from "@/lib/settings";
 import type { SalePayload } from "@/lib/pos/types";
@@ -52,7 +53,10 @@ export function ReceiptPreview({
     >
       <header className="text-center">
         <p className="text-lg font-bold leading-6">{settings.business_name || "كافيه 7070"}</p>
-        <p className="mt-0.5 text-sm font-semibold">{settings.address || "ورشفانة"}</p>
+        {settings.show_address ? (
+          <p className="mt-0.5 text-sm font-semibold">{settings.address || "ورشفانة"}</p>
+        ) : null}
+        {receiptHeader(settings) ? <p className="mt-1 text-xs">{receiptHeader(settings)}</p> : null}
         {settings.show_phone && settings.phone ? (
           <p className="mt-1 text-xs tabular-nums" dir="ltr">
             {settings.phone}

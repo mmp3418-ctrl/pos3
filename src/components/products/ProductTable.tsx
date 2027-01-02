@@ -1,5 +1,8 @@
 "use client";
 
+import { Pencil, Trash2 } from "lucide-react";
+
+import { Icon } from "@/components/ui/Icon";
 import { formatLyd } from "@/lib/money";
 import { stockTone } from "@/lib/pos/product-fields";
 import type { CafeProduct } from "@/lib/pos/types";
@@ -70,16 +73,18 @@ export function ProductTable({
                       type="button"
                       disabled={pending}
                       onClick={() => onEdit(product)}
-                      className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium text-ink disabled:opacity-60"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium text-ink disabled:opacity-60"
                     >
+                      <Icon icon={Pencil} />
                       تعديل
                     </button>
                     <button
                       type="button"
                       disabled={pending}
                       onClick={() => onDelete(product)}
-                      className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger disabled:opacity-60"
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-danger disabled:opacity-60"
                     >
+                      <Icon icon={Trash2} />
                       حذف
                     </button>
                   </div>
@@ -109,16 +114,18 @@ export function ProductTable({
                           type="button"
                           disabled={pending}
                           onClick={() => onEdit(product)}
-                          className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium text-ink disabled:opacity-60"
+                          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 text-sm font-medium text-ink disabled:opacity-60"
                         >
+                          <Icon icon={Pencil} />
                           تعديل
                         </button>
                         <button
                           type="button"
                           disabled={pending}
                           onClick={() => onDelete(product)}
-                          className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger disabled:opacity-60"
+                          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium text-danger disabled:opacity-60"
                         >
+                          <Icon icon={Trash2} />
                           حذف
                         </button>
                       </div>

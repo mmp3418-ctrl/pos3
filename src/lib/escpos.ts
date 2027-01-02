@@ -8,8 +8,20 @@ import { invoiceCode } from "@/lib/dashboard";
 const ESC = 0x1b;
 const GS = 0x1d;
 
+/** The header line, unless it only repeats the business name printed above it. */
+export function receiptHeader(settings: CafeSettings): string {
+  const header = settings.header_text.trim();
+  return header === settings.business_name.trim() ? "" : header;
+}
+
 export function receiptText(sale: SalePayload, settings: CafeSettings): string {
-  const lines: string[] = [settings.business_name || "كافيه 7070", settings.address || "ورشفانة"];
+  const lines: string[] = [settings.business_name || "كافيه 7070"];
+  if (settings.show_address) {
+    lines.push(settings.address || "ورشفانة");
+  }
+  if (receiptHeader(settings)) {
+    lines.push(receiptHeader(settings));
+  }
   if (settings.show_phone && settings.phone) {
     lines.push(settings.phone);
   }
@@ -55,6 +67,24 @@ export function buildEscPos(sale: SalePayload, settings: CafeSettings): Uint8Arr
   out.set(drawer, prefix.length + body.length);
   out.set(cut, prefix.length + body.length + drawer.length);
   return out;
+}
+
+export const LABEL_SAMPLE = { title: "CAFE 7070", code: "7070" };
+
+/** Trial label in TSPL (Xprinter and similar). Built-in TSPL fonts have no Arabic, so the sample is Latin. */
+export function buildLabelTspl(paperMm: number): Uint8Array {
+  return new TextEncoder().encode(
+    [
+      `SIZE ${paperMm} mm,30 mm`,
+      "GAP 2 mm,0",
+      "DIRECTION 1",
+      "CLS",
+      `TEXT 24,20,"3",0,1,1,"${LABEL_SAMPLE.title}"`,
+      `BARCODE 24,70,"39",90,1,0,2,4,"${LABEL_SAMPLE.code}"`,
+      "PRINT 1",
+      "",
+    ].join("\r\n"),
+  );
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {

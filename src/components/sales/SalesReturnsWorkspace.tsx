@@ -1,7 +1,9 @@
 "use client";
 
+import { Eye, Undo2 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
+import { Icon } from "@/components/ui/Icon";
 import { Toast } from "@/components/pos/Toast";
 import { Modal } from "@/components/ui/Modal";
 import { invoiceCode } from "@/lib/dashboard";
@@ -164,10 +166,12 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
                     </p>
                     <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                      <button type="button" onClick={() => setDetails(sale)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 font-medium">
+                        <Icon icon={Eye} />
                         عرض
                       </button>
-                      <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                      <button type="button" onClick={() => openReturn(sale)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 font-medium">
+                        <Icon icon={Undo2} />
                         مرتجع
                       </button>
                     </div>
@@ -195,10 +199,12 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
                       <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</td>
                       <td className="px-5 py-3">
                         <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                          <button type="button" onClick={() => setDetails(sale)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 font-medium">
+                            <Icon icon={Eye} />
                             عرض
                           </button>
-                          <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                          <button type="button" onClick={() => openReturn(sale)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-3 font-medium">
+                            <Icon icon={Undo2} />
                             مرتجع
                           </button>
                         </div>

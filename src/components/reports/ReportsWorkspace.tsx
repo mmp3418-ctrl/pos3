@@ -1,7 +1,9 @@
 "use client";
 
+import { Download, Printer } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { Icon } from "@/components/ui/Icon";
 import { useShell } from "@/components/shell/ShellContext";
 import { downloadCsv } from "@/lib/csv";
 import { fetchExpenses, readExpenses, subscribeExpenses } from "@/lib/expenses";
@@ -74,10 +76,12 @@ export function ReportsWorkspace() {
           من {range.from} إلى {range.to}
         </p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => window.print()} className="min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-white">
+          <button type="button" onClick={() => window.print()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white">
+            <Icon icon={Printer} />
             طباعة
           </button>
-          <button type="button" onClick={exportCsv} className="min-h-11 rounded-xl border border-line px-4 text-sm font-medium">
+          <button type="button" onClick={exportCsv} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line px-4 text-sm font-medium">
+            <Icon icon={Download} />
             تصدير CSV
           </button>
         </div>

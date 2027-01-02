@@ -1,6 +1,9 @@
 "use client";
 
+import { Minus, Plus, ShoppingCart, Trash2, X } from "lucide-react";
+
 import { PaymentActions } from "@/components/pos/PaymentActions";
+import { Icon } from "@/components/ui/Icon";
 import { formatLyd } from "@/lib/money";
 import { lineTotalMinor } from "@/lib/pos/cart-math";
 import type { CartItem } from "@/lib/pos/types";
@@ -47,26 +50,26 @@ function CartBody({
                     type="button"
                     aria-label={`إنقاص ${item.name}`}
                     onClick={() => onDecrease(item.product_id)}
-                    className="inline-flex size-10 items-center justify-center rounded-xl border border-line text-lg text-ink"
+                    className="inline-flex size-10 items-center justify-center rounded-xl border border-line text-ink"
                   >
-                    −
+                    <Icon icon={Minus} />
                   </button>
                   <span className="min-w-6 text-center tabular-nums font-medium">{item.qty}</span>
                   <button
                     type="button"
                     aria-label={`زيادة ${item.name}`}
                     onClick={() => onIncrease(item.product_id)}
-                    className="inline-flex size-10 items-center justify-center rounded-xl border border-line text-lg text-ink"
+                    className="inline-flex size-10 items-center justify-center rounded-xl border border-line text-ink"
                   >
-                    +
+                    <Icon icon={Plus} />
                   </button>
                   <button
                     type="button"
                     aria-label={`حذف ${item.name}`}
                     onClick={() => onRemove(item.product_id)}
-                    className="inline-flex size-10 items-center justify-center rounded-xl text-sm text-muted hover:text-ink"
+                    className="inline-flex size-10 items-center justify-center rounded-xl text-muted hover:text-danger"
                   >
-                    حذف
+                    <Icon icon={Trash2} />
                   </button>
                 </div>
               </li>
@@ -179,9 +182,10 @@ export function MobileCartDock({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-10 rounded-xl border border-line px-3 text-sm font-medium"
+              aria-label="إغلاق"
+              className="inline-flex size-10 items-center justify-center rounded-xl border border-line"
             >
-              إغلاق
+              <Icon icon={X} />
             </button>
           </div>
           <CartBody {...props} />
@@ -196,7 +200,8 @@ export function MobileCartDock({
           onClick={onToggle}
           className="mb-2 flex min-h-11 w-full items-center justify-between rounded-xl border border-line px-3 text-sm"
         >
-          <span>
+          <span className="inline-flex items-center gap-2 tabular-nums">
+            <Icon icon={ShoppingCart} />
             السلة · {props.items.length} {props.items.length === 1 ? "صنف" : "أصناف"}
           </span>
           <span className="font-semibold tabular-nums">{formatLyd(props.totalMinor)}</span>

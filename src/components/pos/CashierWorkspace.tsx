@@ -91,6 +91,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
         sale: printSale,
         settings,
         node: printRef.current,
+        interactive: false,
       }).then((result) => {
         if (cancelled) {
           return;
