@@ -27,9 +27,9 @@ export function normalizeRow(table: MirroredTable, raw: Raw): Row {
         barcode: raw.barcode || null,
         sku: raw.sku || null,
         cost_price: amount(raw.cost_price),
-        sale_price: amount(pick(raw, "sale_price", "sell_price")),
+        sale_price: amount(pick(raw, "sale_price", "sell_price", "price")),
         wholesale_price: amount(raw.wholesale_price),
-        stock_qty: amount(raw.stock_qty),
+        stock_qty: amount(pick(raw, "stock_qty", "stock", "quantity")),
         min_stock_alert: amount(raw.min_stock_alert),
         is_active: raw.is_active !== false,
         allow_backorder: raw.allow_backorder === true,
@@ -75,13 +75,16 @@ export function normalizeRow(table: MirroredTable, raw: Raw): Row {
     case "sale_items":
       return { ...row, line_total: amount(pick(raw, "line_total", "total")) };
     case "expenses":
-      return { ...row, category: pick(raw, "category", "title") ?? "", notes: pick(raw, "notes", "note") || null, shift_id: raw.shift_id ?? null };
+      return { ...row, category: pick(raw, "category", "title") ?? "", notes: pick(raw, "notes", "note", "title") || null, shift_id: raw.shift_id ?? null };
+    case "sale_refunds":
+      return { ...row, total: amount(pick(raw, "total", "refund_total")), sale_id: raw.sale_id ?? null };
     case "purchases": {
       const paid = pick(raw, "paid_amount", "total");
       return {
         ...row,
         invoice_number: String(raw.invoice_number ?? ""),
         supplier_id: raw.supplier_id ?? null,
+        supplier_name: raw.supplier_name ?? null,
         paid_amount: amount(paid),
         remaining_amount: amount(raw.remaining_amount ?? decimal(Math.max(0, fixed(raw.total) - fixed(paid)))),
         payment_method: raw.payment_method ?? "cash",

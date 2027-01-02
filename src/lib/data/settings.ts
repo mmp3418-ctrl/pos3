@@ -17,6 +17,8 @@ import {
 } from "@/lib/settings/local-store";
 import { guardSettingsPatch, settingsTime } from "@/lib/settings/reconcile";
 import { normalizeCurrencyCode } from "@/lib/settings/currency";
+import { POS3_STORE_NAME } from "@/lib/pos3/schema";
+import { expandSettingsRow } from "@/lib/pos3/rows";
 import {
   DEFAULT_STORE_OPTIONS,
   normalizeStoreOptions,
@@ -83,7 +85,7 @@ export const DEFAULT_STORE_SETTINGS: LiveStoreSettings = {
   setup_tracked: false,
   color_mode: DEFAULT_COLOR_MODE,
   id: true,
-  store_name: "متجر المنظومة",
+  store_name: POS3_STORE_NAME,
   logo_url: null,
   currency_code: "LYD",
   locale: "ar-LY",
@@ -148,7 +150,7 @@ export function mapSettingsRow(source: Record<string, unknown>): LiveStoreSettin
   // Only migration 018 adds this column, together with the setup functions.
   const tracked =
     parseSetupFlag(source.setup_completed) !== null && "setup_recreate_admin" in source;
-  const row: Record<string, unknown> = { ...source };
+  const row: Record<string, unknown> = expandSettingsRow({ ...source });
   for (const key of Object.keys(DEFAULT_STORE_SETTINGS)) {
     if (!(key in row) && settingsColumn(key, source)) {
       row[key] = readSetting(key, source);

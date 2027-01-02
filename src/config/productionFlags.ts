@@ -1,10 +1,9 @@
 /**
- * POS 3 runs as a disconnected UI shell until a matching schema is bound.
- * Table/RPC/Realtime/cache adapters stay detached so stale names are unused.
+ * POS 3 is bound to the live `pos3_*` tables and RPCs with automatic outbox flush.
  */
 export const ENABLE_LOCAL_FIRST_DEMO = false;
-export const ENABLE_AUTO_SYNC = false;
-export const SCHEMA_DETACHED = true;
+export const ENABLE_AUTO_SYNC = true;
+export const SCHEMA_DETACHED = false;
 export const ENABLE_REAL_PRINTING = true;
 export const ENABLE_DESTRUCTIVE_ADMIN = true;
 export const ALLOW_PRODUCT_DELETE = true;
@@ -22,7 +21,7 @@ export const productionFlags = {
   ALLOW_USER_MANAGEMENT,
 } as const;
 
-/** Cloud sync stays off while the schema is detached. */
+/** Cloud sync runs when auto-sync is on and the live schema is attached. */
 export function isCloudSyncEnabled(): boolean {
   return ENABLE_AUTO_SYNC && !ENABLE_LOCAL_FIRST_DEMO && !SCHEMA_DETACHED;
 }

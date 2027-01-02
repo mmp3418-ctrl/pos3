@@ -3,7 +3,8 @@ import { loadStoreSettings } from "@/lib/data/settings";
 import { subtractMinor } from "@/lib/math";
 import { getCurrencyScale } from "@/lib/money";
 import { readerFor } from "@/lib/offline/reader";
-import { toStoreCalendarDate } from "@/lib/sales/dates";
+import { explodeSaleItems } from "@/lib/pos3/rows";
+import { matchesStoreDateRange, toStoreCalendarDate } from "@/lib/sales/dates";
 import { getSaleStatusLabel } from "@/lib/sales/status";
 import { isMissingColumn } from "@/lib/sales/schema";
 import type { DocumentStatus } from "@/types/database";
@@ -18,6 +19,9 @@ export type StoreKpis = {
   low_stock_count: number;
   net_profit_minor: number;
   customers_count: number;
+  purchases_count: number;
+  purchases_total_minor: number;
+  shifts_count: number;
   revenue_series: Array<{ label: string; total_minor: number }>;
   category_sales: Array<{ name: string; total_minor: number }>;
   top_products: Array<{ name: string; qty: number; revenue_minor: number }>;
@@ -27,6 +31,7 @@ export type StoreKpis = {
     total_minor: number;
     status_label: string;
   }>;
+  low_stock_alerts: Array<{ name: string; stock: number }>;
   customer_locations: Array<{ name: string; count: number }>;
   currency_code: string;
   locale: string;
@@ -47,25 +52,30 @@ function lastFourteenDays(timeZone: string): string[] {
   return days;
 }
 
-export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
-  const db = await readerFor(remote, ["sales", "sale_refunds", "expenses", "customers", "suppliers", "products", "categories", "sale_items"]);
+export async function loadStoreKpis(
+  remote: AppDb,
+  range?: { from?: string; to?: string },
+): Promise<StoreKpis> {
+  const db = await readerFor(remote, [
+    "sales",
+    "sale_refunds",
+    "expenses",
+    "customers",
+    "suppliers",
+    "products",
+    "categories",
+    "sale_items",
+    "purchases",
+    "shifts",
+  ]);
   const store = await loadStoreSettings(db);
   const scale = getCurrencyScale(store.currency_code, store.locale);
 
-  const salesCanonical = await db
+  const salesFallback = await db
     .from("sales")
-    .select("id, invoice_number, customer_id, total, status, paid_amount, created_at")
+    .select("*")
     .order("created_at", { ascending: false })
     .limit(2000);
-
-  const salesFallback =
-    salesCanonical.error && isMissingColumn(salesCanonical.error, "paid_amount")
-      ? await db
-          .from("sales")
-          .select("id, invoice_number, customer_id, total, status, created_at")
-          .order("created_at", { ascending: false })
-          .limit(2000)
-      : salesCanonical;
 
   if (salesFallback.error) {
     throw new Error("تعذر تحميل مؤشرات المبيعات.");
@@ -76,8 +86,23 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
   let salesTotalMinor = 0;
   const revenueByDay = new Map<string, number>();
 
+  const from = range?.from ?? "";
+  const to = range?.to ?? "";
+  const inRange = (iso: string | null | undefined) => {
+    if (!from && !to) {
+      return true;
+    }
+    if (!iso) {
+      return false;
+    }
+    return matchesStoreDateRange(iso, from, to, store.timezone);
+  };
+
   for (const sale of salesRows) {
     if (sale.status === "void" || sale.status === "draft") {
+      continue;
+    }
+    if (!inRange(sale.created_at)) {
       continue;
     }
     salesCount += 1;
@@ -91,19 +116,54 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
     }
   }
 
-  const refunds = await db.from("sale_refunds").select("total").limit(2000);
+  const refunds = await db.from("sale_refunds").select("*").limit(2000);
   let refundsTotalMinor = 0;
   if (!refunds.error) {
     for (const refund of refunds.data ?? []) {
-      refundsTotalMinor += toMinor(refund.total, scale);
+      if (!inRange((refund as { created_at?: string }).created_at)) {
+        continue;
+      }
+      refundsTotalMinor += toMinor(
+        (refund as { total?: string | number; refund_total?: string | number }).total ??
+          (refund as { refund_total?: string | number }).refund_total,
+        scale,
+      );
     }
   }
 
-  const expenses = await db.from("expenses").select("amount").limit(2000);
+  const expenses = await db.from("expenses").select("*").limit(2000);
   let expensesTotalMinor = 0;
   if (!expenses.error) {
     for (const expense of expenses.data ?? []) {
+      if (!inRange((expense as { created_at?: string }).created_at)) {
+        continue;
+      }
       expensesTotalMinor += toMinor(expense.amount, scale);
+    }
+  }
+
+  const purchases = await db.from("purchases").select("*").limit(2000);
+  let purchasesCount = 0;
+  let purchasesTotalMinor = 0;
+  if (!purchases.error) {
+    for (const purchase of purchases.data ?? []) {
+      if (!inRange((purchase as { created_at?: string }).created_at)) {
+        continue;
+      }
+      purchasesCount += 1;
+      purchasesTotalMinor += toMinor(purchase.total, scale);
+    }
+  }
+
+  const shifts = await db.from("shifts").select("*").limit(500);
+  let shiftsCount = 0;
+  if (!shifts.error) {
+    for (const shift of shifts.data ?? []) {
+      const openedAt = (shift as { opened_at?: string }).opened_at;
+      if (!inRange(openedAt)) {
+        continue;
+      }
+      shiftsCount += 1;
     }
   }
 
@@ -138,22 +198,27 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
     }
   }
 
-  const products = await db
-    .from("products")
-    .select("id, name, category_id, stock_qty, min_stock_alert, is_active")
-    .limit(2000);
+  const products = await db.from("products").select("*").limit(2000);
   let lowStock = 0;
   const productNameById = new Map<string, string>();
   const productCategoryById = new Map<string, string | null>();
+  const lowStockAlerts: StoreKpis["low_stock_alerts"] = [];
   if (!products.error) {
     for (const product of products.data ?? []) {
       productNameById.set(product.id, product.name);
-      productCategoryById.set(product.id, product.category_id);
-      if (!product.is_active) {
+      productCategoryById.set(product.id, (product as { category_id?: string | null }).category_id ?? null);
+      if ((product as { is_active?: boolean }).is_active === false) {
         continue;
       }
-      if (asNumber(product.stock_qty) <= asNumber(product.min_stock_alert)) {
+      const stock = asNumber(
+        (product as { stock?: number; quantity?: number; stock_qty?: number }).stock ??
+          (product as { quantity?: number }).quantity ??
+          (product as { stock_qty?: number }).stock_qty,
+      );
+      const alert = asNumber((product as { min_stock_alert?: number }).min_stock_alert) || store.low_stock_threshold;
+      if (stock <= alert) {
         lowStock += 1;
+        lowStockAlerts.push({ name: product.name, stock });
       }
     }
   }
@@ -177,22 +242,28 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
 
   const productSales = new Map<string, { qty: number; revenue_minor: number }>();
   const categorySales = new Map<string, number>();
-  if (!saleItems.error) {
-    for (const item of saleItems.data ?? []) {
-      const qty = asNumber(item.qty);
-      const rawTotal =
-        "line_total" in item && item.line_total != null
-          ? item.line_total
-          : "total" in item
-            ? (item as { total?: string | number | null }).total
-            : 0;
-      const revenue = toMinor(rawTotal ?? 0, scale);
-      const current = productSales.get(item.product_id) ?? { qty: 0, revenue_minor: 0 };
-      productSales.set(item.product_id, {
+  const saleItemRows =
+    saleItems.error || !(saleItems.data && saleItems.data.length > 0)
+      ? explodeSaleItems(salesRows.filter((sale) => inRange(sale.created_at)))
+      : saleItems.data;
+  if (saleItemRows.length > 0) {
+    for (const raw of saleItemRows) {
+      const item = raw as { product_id?: unknown; qty?: unknown; line_total?: unknown; total?: unknown };
+      const productId = String(item.product_id ?? "");
+      const qty = asNumber(
+        typeof item.qty === "string" || typeof item.qty === "number" ? item.qty : 0,
+      );
+      const rawTotal = item.line_total ?? item.total ?? 0;
+      const revenue = toMinor(
+        typeof rawTotal === "string" || typeof rawTotal === "number" ? rawTotal : 0,
+        scale,
+      );
+      const current = productSales.get(productId) ?? { qty: 0, revenue_minor: 0 };
+      productSales.set(productId, {
         qty: current.qty + qty,
         revenue_minor: current.revenue_minor + revenue,
       });
-      const categoryId = productCategoryById.get(item.product_id);
+      const categoryId = productCategoryById.get(productId);
       const categoryName = categoryId
         ? (categoryNameById.get(categoryId) ?? "بدون تصنيف")
         : "بدون تصنيف";
@@ -215,6 +286,9 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
       expensesTotalMinor,
     ),
     customers_count: customers.data?.length ?? 0,
+    purchases_count: purchasesCount,
+    purchases_total_minor: purchasesTotalMinor,
+    shifts_count: shiftsCount,
     revenue_series: seriesDays.map((day) => ({
       label: day.slice(5),
       total_minor: revenueByDay.get(day) ?? 0,
@@ -232,7 +306,7 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
       .sort((left, right) => right.revenue_minor - left.revenue_minor)
       .slice(0, 5),
     recent_orders: salesRows
-      .filter((sale) => sale.status !== "void" && sale.status !== "draft")
+      .filter((sale) => sale.status !== "void" && sale.status !== "draft" && inRange(sale.created_at))
       .slice(0, 5)
       .map((sale) => ({
         invoice_number: sale.invoice_number,
@@ -240,8 +314,9 @@ export async function loadStoreKpis(remote: AppDb): Promise<StoreKpis> {
           ? (customerNameById.get(sale.customer_id) ?? "عميل")
           : "بدون عميل",
         total_minor: toMinor(sale.total, scale),
-        status_label: getSaleStatusLabel(sale.status as DocumentStatus),
+        status_label: getSaleStatusLabel((sale.status as DocumentStatus | undefined) ?? "paid"),
       })),
+    low_stock_alerts: lowStockAlerts.slice(0, 8),
     customer_locations: [...locationCounts.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((left, right) => right.count - left.count)

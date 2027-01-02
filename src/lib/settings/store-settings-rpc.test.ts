@@ -33,6 +33,7 @@ function query(result: Reply) {
 
 test("settings save tries the primary RPC then the known fallbacks", () => {
   assert.deepEqual([...STORE_SETTINGS_RPCS], [
+    "pos3_save_settings",
     "upsert_store_settings_sync",
     "upsert_store_settings",
     "save_store_settings",
@@ -95,7 +96,7 @@ test("missing RPCs fall back to a direct store_settings upsert", async () => {
   const payload = { id: "default", store_name: "محل التجربة", currency_code: "LYD", tax_rate: 0 };
   const saved = await syncStoreSettings(db, payload, () => new AbortController().signal);
   assert.equal(saved.ok, true);
-  assert.equal(calls[0]?.rpc, "upsert_store_settings_sync");
+  assert.equal(calls[0]?.rpc, "pos3_save_settings");
   assert.deepEqual(calls[0]?.args, { p_payload: payload });
   assert.equal(calls.some((call) => call.rpc === "upsert_store_settings"), true);
   assert.equal(writes.length, 0);
@@ -116,7 +117,7 @@ test("missing RPCs fall back to a direct store_settings upsert", async () => {
   assert.equal(fallback.ok, true);
   assert.deepEqual(
     [...new Set(calls.map((call) => call.rpc))],
-    ["upsert_store_settings_sync", "upsert_store_settings", "save_store_settings"],
+    ["pos3_save_settings", "upsert_store_settings_sync", "upsert_store_settings", "save_store_settings"],
   );
   assert.equal(writes[0]?.op, "upsert");
   assert.equal(writes[0]?.row.store_name, "محل التجربة");

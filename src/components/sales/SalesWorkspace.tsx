@@ -3,7 +3,6 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ThermalReceipt } from "@/components/pos/ThermalReceipt";
 import { LatestRefundPrint } from "@/components/print/RefundPrintActions";
 import { SalePrintButton } from "@/components/print/SalePrintButton";
 import { RefundModal } from "@/components/sales/RefundModal";
@@ -29,6 +28,7 @@ import type {
   SalesStore,
 } from "@/lib/sales/types";
 import type { CompletedReceipt } from "@/lib/pos/types";
+import { printThermalReceiptSilent } from "@/lib/hardware/printerManager";
 import { createClient } from "@/lib/supabase/client";
 import { toWesternDigits } from "@/lib/utils";
 import { useAppSync, useDomainSync } from "@/providers/AppSyncProvider";
@@ -94,7 +94,6 @@ export function SalesWorkspace({ store, sales, truncated }: SalesWorkspaceProps)
   const [page, setPage] = useState(1);
   const [detailsSale, setDetailsSale] = useState<SaleListRow | null>(null);
   const [refundDetails, setRefundDetails] = useState<SaleDetails | null>(null);
-  const [reprintDetails, setReprintDetails] = useState<SaleDetails | null>(null);
   const [refundedDetails, setRefundedDetails] = useState<SaleDetails | null>(null);
 
   const dateRangeInvalid = isDateRangeInvalid(fromDate, toDate);
@@ -147,6 +146,18 @@ export function SalesWorkspace({ store, sales, truncated }: SalesWorkspaceProps)
   }, []);
 
   useDomainSync(["sales", "customers", "settings"], refreshSales);
+
+  function silentReprint(details: SaleDetails) {
+    const receipt = toReceipt(details);
+    void printThermalReceiptSilent([
+      liveStore.store_name,
+      liveStore.phone ?? "",
+      liveStore.address ?? "",
+      receipt.invoice_number,
+      ...receipt.items.map((item) => `${item.name} × ${item.qty}`),
+      String(receipt.total_minor),
+    ]);
+  }
 
   const summary = useMemo(() => {
     return filtered.reduce(
@@ -348,7 +359,7 @@ export function SalesWorkspace({ store, sales, truncated }: SalesWorkspaceProps)
                         >
                           التفاصيل
                         </button>
-                        <SalePrintButton sale={sale} store={liveStore} onReady={setReprintDetails} />
+                        <SalePrintButton sale={sale} store={liveStore} onReady={silentReprint} />
                       </div>
                     </td>
                   </tr>
@@ -383,7 +394,7 @@ export function SalesWorkspace({ store, sales, truncated }: SalesWorkspaceProps)
         </div>
 
         <SaleDetailsModal
-          open={Boolean(detailsSale) && !reprintDetails}
+          open={Boolean(detailsSale)}
           sale={detailsSale}
           store={liveStore}
           onClose={() => setDetailsSale(null)}
@@ -391,9 +402,7 @@ export function SalesWorkspace({ store, sales, truncated }: SalesWorkspaceProps)
             setDetailsSale(null);
             setRefundDetails(details);
           }}
-          onReprint={(details) => {
-            setReprintDetails(details);
-          }}
+          onReprint={silentReprint}
         />
         <RefundModal
           key={refundDetails?.sale.id ?? "refund"}
@@ -416,14 +425,6 @@ export function SalesWorkspace({ store, sales, truncated }: SalesWorkspaceProps)
         />
       ) : null}
 
-      {reprintDetails ? (
-        <ThermalReceipt
-          store={liveStore}
-          receipt={toReceipt(reprintDetails)}
-          onClose={() => setReprintDetails(null)}
-          secondaryLabel="إغلاق المعاينة"
-        />
-      ) : null}
     </>
   );
 }

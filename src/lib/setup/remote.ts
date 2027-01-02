@@ -6,7 +6,7 @@ import { hasPosUsers, isMissingFunction } from "@/lib/data/pos-users";
 import { fetchSettingsRow } from "@/lib/settings/canonical-row";
 import { callPosRpc } from "@/lib/supabasePosClient";
 import { parseHasUsers, resolveStoreConfigured, type RemoteSetupState } from "@/lib/setup/access";
-import { parseSetupFlag } from "@/lib/setup/state";
+import { parseSetupFlag, resolveSetupCompleted } from "@/lib/setup/state";
 import { isSchemaDetached } from "@/lib/supabase/disconnected";
 
 type RpcError = { code?: string; message?: string };
@@ -56,11 +56,10 @@ async function readSetupCompleted(db: AppDb, timeoutMs: number): Promise<boolean
     return false;
   }
   if (!response.error && response.data) {
-    if ("setup_completed" in response.data) {
-      return parseSetupFlag(response.data.setup_completed) ?? false;
-    }
-    // Compact schemas have no setup flag; first-time setup records completion locally.
-    return false;
+    return resolveSetupCompleted(
+      "setup_completed" in response.data ? response.data.setup_completed : undefined,
+      null,
+    );
   }
 
   // Row security can hide store_settings before sign-in.

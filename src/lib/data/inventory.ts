@@ -31,6 +31,7 @@ export type ProductWritePayload = {
   is_active: boolean;
   wholesale_price?: string;
   allow_backorder?: boolean;
+  stock_qty?: string;
 };
 
 export async function saveProduct(

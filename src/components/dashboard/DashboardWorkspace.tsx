@@ -49,7 +49,7 @@ function EmptyNote({ children }: { children: React.ReactNode }) {
 
 export function DashboardWorkspace({
   initialKpis,
-  title = "لوحة المبيعات",
+  title = "لوحة التحكم",
   description,
 }: {
   initialKpis: StoreKpis;
@@ -76,16 +76,20 @@ export function DashboardWorkspace({
 
   const cards = [
     {
-      label: "إجمالي المبيعات",
+      label: "الإيرادات",
       value: formatCurrency(kpis.sales_total_minor, currency, locale),
       icon: Wallet,
       trend: true,
     },
-    { label: "عدد الفواتير", value: String(kpis.sales_count), icon: ReceiptText },
-    { label: "العملاء", value: String(kpis.customers_count), icon: Users },
+    { label: "عدد المبيعات", value: String(kpis.sales_count), icon: ReceiptText },
     {
-      label: "الصافي التقديري",
-      value: formatCurrency(kpis.net_profit_minor, currency, locale),
+      label: "الديون المفتوحة",
+      value: formatCurrency(kpis.receivables_minor, currency, locale),
+      icon: Users,
+    },
+    {
+      label: "المصروفات",
+      value: formatCurrency(kpis.expenses_total_minor, currency, locale),
       icon: TrendingUp,
     },
   ];
@@ -201,15 +205,15 @@ export function DashboardWorkspace({
           )}
         </Panel>
 
-        <Panel title="العملاء حسب العنوان" href="/customers">
-          {kpis.customer_locations.length === 0 ? (
-            <EmptyNote>لا يوجد عملاء بعد.</EmptyNote>
+        <Panel title="تنبيهات المخزون المنخفض" href="/products">
+          {(kpis.low_stock_alerts ?? []).length === 0 ? (
+            <EmptyNote>لا توجد أصناف منخفضة المخزون.</EmptyNote>
           ) : (
             <ul className="-my-3 divide-y divide-zinc-100">
-              {kpis.customer_locations.map((location) => (
-                <li key={location.name} className="flex items-center justify-between gap-3 py-3">
-                  <span className="truncate">{location.name}</span>
-                  <span className="text-zinc-500 tabular-nums font-medium">{location.count}</span>
+              {(kpis.low_stock_alerts ?? []).map((item) => (
+                <li key={item.name} className="flex items-center justify-between gap-3 py-3">
+                  <span className="truncate">{item.name}</span>
+                  <span className="text-zinc-500 tabular-nums font-medium">{item.stock}</span>
                 </li>
               ))}
             </ul>

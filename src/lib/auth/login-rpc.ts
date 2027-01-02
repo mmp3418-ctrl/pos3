@@ -1,4 +1,10 @@
-export const LOGIN_RPC_NAMES = ["authenticate_pos_user", "verify_pos_login", "pos_login"] as const;
+export const LOGIN_RPC_NAMES = [
+  "pos3_authenticate_user",
+  "pos3_login",
+  "authenticate_pos_user",
+  "verify_pos_login",
+  "pos_login",
+] as const;
 
 export type LoginRpcName = (typeof LOGIN_RPC_NAMES)[number];
 

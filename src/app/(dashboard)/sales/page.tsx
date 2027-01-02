@@ -1,7 +1,7 @@
 import { SalesInstantPage } from "@/components/sales/SalesInstantPage";
 
 export const metadata = {
-  title: "المبيعات والمرتجعات | منظومة المتجر",
+  title: "المبيعات والمرتجعات | محل احمد لمواد التنظيف",
 };
 
 export default function SalesPage() {

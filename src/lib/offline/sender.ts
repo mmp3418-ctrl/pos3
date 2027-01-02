@@ -1,12 +1,13 @@
-import { fixed } from "@/lib/offline/amounts";
+import { decimal, fixed, lineTotal } from "@/lib/offline/amounts";
 import { adaptColumns } from "@/lib/offline/columns";
 import { remapItem } from "@/lib/offline/ids";
 import type { OperationPayloads, SyncItem } from "@/lib/offline/operations";
 import type { Outcome } from "@/lib/offline/queue";
 import { asFields, compactShiftArgs, confirmsWrite, isBrokenFunction, isDuplicateAnswer, rpcBody, rpcRejection, saleAnswer, salePayload, saleStatus, saleTotals, shiftAnswer } from "@/lib/offline/rpc-contracts";
-import { deadline, describeRemoteError, isMissingFunction, isTransient, mayHaveApplied, observe, type RemoteResponse } from "@/lib/offline/remote";
+import { deadline, describeRemoteError, isMissingFunction, isMissingTable, isTransient, mayHaveApplied, observe, type RemoteResponse } from "@/lib/offline/remote";
 import type { MirrorMeta } from "@/lib/offline/store";
 import type { MirroredTable } from "@/lib/offline/tables";
+import { toLiveWrite } from "@/lib/pos3/rows";
 import { createSyncClient } from "@/lib/supabase/client";
 import { callPosRpc, formatPosFailure, logPosFailure, sanitizePosPayload, tableEndpoint } from "@/lib/supabasePosClient";
 import { normalizeBarcodeInput } from "@/lib/utils";
@@ -110,7 +111,7 @@ async function firstKnown(candidates: Array<[string, Fields, boolean]>): Promise
 
 /** Writes a row, dropping or renaming columns this database does not have. */
 async function adaptive(table: MirroredTable, row: Fields, write: (row: Fields) => PromiseLike<unknown>): Promise<RemoteResponse> {
-  const current = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
+  const current = toLiveWrite(table, Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)));
   for (;;) {
     const response = await send(write(current), tableEndpoint(table));
     if (!response.error || !adaptColumns(table, current, response.error)) {
@@ -120,7 +121,14 @@ async function adaptive(table: MirroredTable, row: Fields, write: (row: Fields) 
 }
 
 async function exists(table: MirroredTable, id: string): Promise<boolean> {
-  return (await must(db().from(table).select("id").eq("id", id).abortSignal(deadline()).maybeSingle(), true, tableEndpoint(table))) !== null;
+  const response = await send(db().from(table).select("id").eq("id", id).abortSignal(deadline()).maybeSingle(), tableEndpoint(table));
+  if (response.error) {
+    if (isMissingTable(response) || isMissingFunction(response)) {
+      return false;
+    }
+    throw failure(response);
+  }
+  return response.data !== null;
 }
 
 /** Inserts once. Falls back to the primary key where client_sync_id has no unique index. */
@@ -160,6 +168,20 @@ async function update(table: MirroredTable, id: string, fields: Fields): Promise
   }
 }
 
+/** Increments both live stock columns once so a return or purchase never double-counts. */
+async function bumpStockOnce(productId: string, qtyDelta: string, wholesale?: string): Promise<void> {
+  const row = await findRow("products", productId);
+  if (!row) {
+    return;
+  }
+  const next = decimal(fixed(row.stock ?? row.quantity ?? row.stock_qty) + fixed(qtyDelta));
+  await update("products", productId, {
+    stock: next,
+    quantity: next,
+    ...(wholesale !== undefined ? { wholesale_price: wholesale } : {}),
+  });
+}
+
 const CODES = { barcode: "هذا الباركود مستخدم لصنف آخر.", sku: "رمز الصنف (SKU) مستخدم لصنف آخر." } as const;
 
 function stripEmptyForeignKeys(fields: Fields): Fields {
@@ -169,6 +191,8 @@ function stripEmptyForeignKeys(fields: Fields): Fields {
 async function tryProductRpc(id: string, fields: Fields, openingStock?: string): Promise<boolean> {
   const payload = stripEmptyForeignKeys({ id, ...fields, ...(openingStock !== undefined ? { opening_stock: openingStock, stock_qty: openingStock } : {}) });
   const candidates: Array<[string, Fields]> = [
+    ["pos3_upsert_product", { p_payload: payload }],
+    ["pos3_upsert_product", payload],
     ["upsert_product_sync", { p_payload: payload }],
     ["upsert_product_sync", payload],
     ["save_product", { p_payload: payload }],
@@ -241,7 +265,7 @@ async function productFields(id: string, fields: Fields): Promise<Fields> {
     // PostgREST reads * as a wildcard in patterns.
     const matching = code.includes("*") ? lookup.eq(key, code) : lookup.ilike(key, code.replace(/[\\%_]/g, "\\$&"));
     const response = await send<unknown[]>(matching.neq("id", id).limit(1).abortSignal(deadline()), tableEndpoint("products"));
-    if (key === "sku" && response.error?.code === "42703") {
+    if (response.error?.code === "42703") {
       continue;
     }
     if (response.error) {
@@ -336,7 +360,23 @@ export async function hasAtomicSale(): Promise<boolean | null> {
 
 async function recordSale(key: string, p: OperationPayloads["sale_complete"], actorId: string | null, full: boolean): Promise<unknown> {
   const base = { p_shift_id: p.shift_id, p_discount: p.discount, p_payment_method: p.payment_method, p_items: p.items, p_customer_id: p.customer_id };
-  const atomic = await rpc("create_sale_atomic", { p_payload: sanitizePosPayload(salePayload(key, p, actorId)) });
+  const payload = sanitizePosPayload(salePayload(key, p, actorId));
+  const named = await rpc("pos3_create_sale", { p_payload: payload, p_idempotency_key: key });
+  if (!named.error) {
+    return confirmed(named.data);
+  }
+  if (!isMissingFunction(named) && !isBrokenFunction(named.error) && named.error.code !== "PGRST205") {
+    if (named.error.code === "23505") {
+      const earlier = await recordedSale(key);
+      if (earlier) {
+        return { sale_id: earlier, duplicate: true };
+      }
+    }
+    if (!/stock|insufficient|المخزون/i.test(named.error.message ?? "")) {
+      throw failure(named);
+    }
+  }
+  const atomic = await rpc("create_sale_atomic", { p_payload: payload });
   const stockRejected = (value: unknown) => /stock|insufficient|المخزون/i.test(typeof value === "string" ? value : JSON.stringify(value ?? ""));
   if (!atomic.error) {
     try {
@@ -413,9 +453,11 @@ async function upsertSaleByKey(key: string, p: OperationPayloads["sale_complete"
     status: "paid",
     created_at: p.created_at,
     store_snapshot: p.store_snapshot,
+    items: totals.items,
+    invoice_number: p.id.slice(0, 8),
   };
   let response = await adaptive("sales", stripEmptyForeignKeys(row), (body) =>
-    db().from("sales").upsert(body, { onConflict: "idempotency_key" }).abortSignal(deadline()),
+    db().from("sales").upsert(body, { onConflict: "id" }).abortSignal(deadline()),
   );
   if (response.error?.code === "42P10" || response.error?.code === "42703") {
     response = await adaptive("sales", stripEmptyForeignKeys(row), (body) =>
@@ -439,8 +481,17 @@ async function upsertSaleByKey(key: string, p: OperationPayloads["sale_complete"
     const inserted = await adaptive("sale_items", itemRow, (body) =>
       db().from("sale_items").upsert(body, { onConflict: "id" }).abortSignal(deadline()),
     );
-    if (inserted.error && inserted.error.code !== "23505") {
+    if (inserted.error && inserted.error.code !== "23505" && inserted.error.code !== "PGRST205" && inserted.error.code !== "42P01") {
       throw failure(inserted);
+    }
+    await bumpStockOnce(line.product_id, decimal(-fixed(line.qty)));
+  }
+  if (p.customer_id && fixed(p.paid_amount) < fixed(totals.total)) {
+    const customer = await findRow("customers", p.customer_id);
+    if (customer) {
+      await update("customers", p.customer_id, {
+        balance: decimal(fixed(customer.balance) + fixed(totals.total) - fixed(p.paid_amount)),
+      });
     }
   }
   return { sale_id: saleId, duplicate: false };
@@ -480,10 +531,17 @@ async function completeSale(key: string, p: OperationPayloads["sale_complete"], 
 }
 
 async function refundLines(p: OperationPayloads["sale_refund"]): Promise<Fields[]> {
-  const lines = (await must<Fields[]>(db().from("sale_items").select("id, product_id").eq("sale_id", p.sale_id).limit(500).abortSignal(deadline()), true, tableEndpoint("sale_items"))) ?? [];
+  const response = await send<Fields[]>(db().from("sale_items").select("id, product_id").eq("sale_id", p.sale_id).limit(500).abortSignal(deadline()), tableEndpoint("sale_items"));
+  if (response.error) {
+    if (isMissingTable(response)) {
+      return p.items.map((item) => ({ sale_item_id: item.sale_item_id, qty: item.qty, product_id: item.product_id }));
+    }
+    throw failure(response);
+  }
+  const lines = response.data ?? [];
   return p.items.map((item) => {
     const match = lines.find((l) => l.id === item.sale_item_id) ?? lines.find((l) => l.product_id === item.product_id);
-    return { sale_item_id: match?.id ?? item.sale_item_id, qty: item.qty };
+    return { sale_item_id: match?.id ?? item.sale_item_id, qty: item.qty, product_id: item.product_id ?? match?.product_id };
   });
 }
 
@@ -546,7 +604,7 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
           { id: p.id, product_id: p.id, movement_type: "adjustment", qty: p.opening_stock, qty_before: "0", qty_after: p.opening_stock, notes: "رصيد افتتاحي عند إنشاء الصنف", created_by: item.actor_id },
           (body) => db().from("stock_movements").upsert(body, { onConflict: "id", ignoreDuplicates: true }).abortSignal(deadline()),
         );
-        if (response.error) {
+        if (response.error && response.error.code !== "PGRST205" && response.error.code !== "42P01") {
           throw failure(response);
         }
       }
@@ -564,18 +622,31 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
       if (!(await exists("categories", p.id))) {
         const response = await adaptive("categories", { id: p.id, name: p.name, is_active: true }, (body) =>
           db().from("categories").upsert(body, { onConflict: "id", ignoreDuplicates: true }).abortSignal(deadline()));
-        if (response.error) {
+        if (response.error && !isMissingTable(response)) {
           throw failure(response);
         }
       }
       return synced();
     }
-    case "category_rename":
-      await update("categories", item.payload.id, { name: item.payload.name });
+    case "category_rename": {
+      try {
+        await update("categories", item.payload.id, { name: item.payload.name });
+      } catch (error) {
+        const message =
+          error instanceof Stop && error.outcome.status !== "synced" ? error.outcome.error ?? "" : "";
+        if (!(error instanceof Stop) || !/PGRST205|42P01/.test(message)) {
+          throw error;
+        }
+      }
       return synced();
-    case "category_delete":
-      await must(db().from("categories").delete().eq("id", item.payload.id).abortSignal(deadline()), true, tableEndpoint("categories"));
+    }
+    case "category_delete": {
+      const response = await send(db().from("categories").delete().eq("id", item.payload.id).abortSignal(deadline()), tableEndpoint("categories"));
+      if (response.error && !isMissingTable(response)) {
+        throw failure(response);
+      }
       return synced();
+    }
     case "stock_adjust": {
       const p = item.payload;
       const result = await keyedOperation(keyOf(item), item.kind, p, async () => [
@@ -690,14 +761,38 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
     }
     case "sale_refund": {
       const p = item.payload;
-      const result = await keyedOperation(keyOf(item), item.kind, p, async () => {
-        const items = await refundLines(p);
-        return [
-          ["refund_sale", { p_sale_id: p.sale_id, p_items: items, p_notes: p.notes }, false],
-          ["refund_sale", { p_sale_id: p.sale_id, p_items: items, p_reason: p.notes }, false],
-        ];
-      });
-      return synced(result, mapping(item.id, result.refund_id));
+      try {
+        const result = await keyedOperation(keyOf(item), item.kind, p, async () => {
+          const items = await refundLines(p);
+          return [
+            ["pos3_create_return", { p_sale_id: p.sale_id, p_items: items, p_notes: p.notes, p_idempotency_key: keyOf(item) }, true],
+            ["refund_sale", { p_sale_id: p.sale_id, p_items: items, p_notes: p.notes }, false],
+            ["refund_sale", { p_sale_id: p.sale_id, p_items: items, p_reason: p.notes }, false],
+          ];
+        });
+        return synced(result, mapping(item.id, result.refund_id));
+      } catch (error) {
+        if (!(error instanceof Stop) || error.outcome.status === "retry") {
+          throw error;
+        }
+        const restored = new Set<string>();
+        for (const line of p.items) {
+          const productId = line.product_id;
+          if (!productId || restored.has(productId)) {
+            continue;
+          }
+          restored.add(productId);
+          const qty = p.items.filter((entry) => entry.product_id === productId).reduce((sum, entry) => sum + fixed(entry.qty), 0);
+          await bumpStockOnce(productId, decimal(qty));
+        }
+        await insertOnce("sale_refunds", item.id, {
+          sale_id: p.sale_id,
+          items: p.items,
+          refund_total: p.items.reduce((sum, line) => sum + fixed(line.qty), 0),
+          created_at: new Date().toISOString(),
+        });
+        return synced({ refund_id: item.id });
+      }
     }
     case "customer_create":
       await insertOnce("customers", item.payload.id, { is_active: true, ...item.payload.fields, balance: 0 });
@@ -707,14 +802,17 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
       return synced();
     case "customer_payment": {
       const p = item.payload;
-      const result = await keyedOperation(keyOf(item), item.kind, p, async () => [
+      const key = keyOf(item);
+      const result = await keyedOperation(key, item.kind, p, async () => [
+        ["pos3_record_customer_payment", { p_customer_id: p.customer_id, p_amount: p.amount, p_payment_method: p.payment_method, p_note: p.note, p_idempotency_key: key }, true],
+        ["pos3_record_customer_payment", { p_customer_id: p.customer_id, p_amount: p.amount, p_idempotency_key: key }, true],
         ["record_customer_payment", { p_customer_id: p.customer_id, p_amount: p.amount, p_payment_method: p.payment_method, p_note: p.note }, false],
       ]);
       return synced(result, mapping(item.id, result.payment_id));
     }
     case "expense_create": {
       const { id, ...fields } = item.payload;
-      await insertOnce("expenses", id, { ...fields, created_by: item.actor_id });
+      await insertOnce("expenses", id, { ...fields, title: fields.notes ?? fields.category, created_by: item.actor_id });
       return synced();
     }
     case "supplier_create":
@@ -729,10 +827,40 @@ async function dispatch(item: SyncItem, full: boolean): Promise<Sent> {
     }
     case "purchase_complete": {
       const p = item.payload;
-      const result = rpcBody(await firstKnown([
-        ["complete_purchase", { p_supplier_id: p.supplier_id, p_paid_amount: p.paid_amount, p_payment_method: p.payment_method, p_items: p.items }, false],
-      ]));
-      return synced(result, mapping(item.id, result.purchase_id));
+      const key = keyOf(item);
+      try {
+        const result = rpcBody(await firstKnown([
+          ["pos3_create_purchase", { p_idempotency_key: key, p_supplier_id: p.supplier_id, p_supplier_name: p.supplier_name ?? null, p_paid_amount: p.paid_amount, p_payment_method: p.payment_method, p_items: p.items, p_created_at: p.created_at }, true],
+          ["pos3_create_purchase", { p_payload: { ...p, idempotency_key: key, id: item.id } }, true],
+          ["complete_purchase", { p_supplier_id: p.supplier_id, p_paid_amount: p.paid_amount, p_payment_method: p.payment_method, p_items: p.items }, false],
+        ]));
+        return synced(result, mapping(item.id, result.purchase_id));
+      } catch (error) {
+        if (!(error instanceof Stop) || error.outcome.status === "retry") {
+          throw error;
+        }
+        const totals = p.items.reduce((sum, line) => sum + fixed(line.qty) * 0 + fixed(line.unit_cost) * 0 + lineTotal(fixed(line.unit_cost), fixed(line.qty)), 0);
+        await insertOnce("purchases", item.id, {
+          invoice_number: item.id.slice(0, 8),
+          supplier_name: p.supplier_name ?? "",
+          supplier_id: p.supplier_id,
+          items: p.items,
+          subtotal: decimal(totals),
+          total: decimal(totals),
+          created_at: p.created_at,
+        });
+        const restored = new Set<string>();
+        for (const line of p.items) {
+          if (restored.has(line.product_id)) {
+            continue;
+          }
+          restored.add(line.product_id);
+          const qty = p.items.filter((entry) => entry.product_id === line.product_id).reduce((sum, entry) => sum + fixed(entry.qty), 0);
+          const lastCost = p.items.filter((entry) => entry.product_id === line.product_id).at(-1)?.unit_cost;
+          await bumpStockOnce(line.product_id, decimal(qty), lastCost);
+        }
+        return synced({ purchase_id: item.id });
+      }
     }
   }
 }

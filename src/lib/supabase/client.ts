@@ -4,6 +4,7 @@ import { readPosSession } from "@/lib/auth/pos-session";
 import { POS_SESSION_HEADER } from "@/lib/auth/pos-user";
 import { requireSupabasePublicConfig } from "@/lib/env";
 import { instanceScoped } from "@/lib/instance";
+import { withLiveTables } from "@/lib/pos3/client";
 import { createDisconnectedClient, isSchemaDetached } from "@/lib/supabase/disconnected";
 import { createGuardedFetch, requestUrl } from "@/lib/supabase/network";
 import type { Database } from "@/types/database";
@@ -28,11 +29,13 @@ export function createSyncClient(): SupabaseClient {
   }
   if (!syncClient) {
     const { url, anonKey } = requireSupabasePublicConfig();
-    syncClient = createSupabaseClient(url, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: instanceScoped("manzuma-sync") },
-      db: { retry: false },
-      global: { fetch: createGuardedFetch("sync", fetchWithSession) },
-    });
+    syncClient = withLiveTables(
+      createSupabaseClient(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: instanceScoped("manzuma-sync") },
+        db: { retry: false },
+        global: { fetch: createGuardedFetch("sync", fetchWithSession) },
+      }),
+    );
   }
   return syncClient;
 }
@@ -43,12 +46,14 @@ export function createClient(): SupabaseClient<Database> {
   }
   if (!client) {
     const { url, anonKey } = requireSupabasePublicConfig();
-    client = createSupabaseClient<Database>(url, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: instanceScoped("manzuma") },
-      // The library's own retries would hold the screen for several seconds.
-      db: { retry: false },
-      global: { fetch: createGuardedFetch("app", fetchWithSession) },
-    });
+    client = withLiveTables(
+      createSupabaseClient<Database>(url, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: instanceScoped("manzuma") },
+        // The library's own retries would hold the screen for several seconds.
+        db: { retry: false },
+        global: { fetch: createGuardedFetch("app", fetchWithSession) },
+      }),
+    );
   }
   return client;
 }

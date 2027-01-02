@@ -7,6 +7,7 @@ import { isUnsynced, rebase, recordedRoot, rootTable } from "@/lib/offline/queue
 import { deadline, isMissingTable, isTransient, observe, type RemoteResponse } from "@/lib/offline/remote";
 import { localStoreAvailable, mutateState, readState, type LocalState, type MirrorMeta } from "@/lib/offline/store";
 import { MIRRORED_TABLES, emptyTables, type MirroredTable, type Row } from "@/lib/offline/tables";
+import { explodeReturnItems, explodeSaleItems } from "@/lib/pos3/rows";
 import { createSyncClient } from "@/lib/supabase/client";
 import { subscribeSync } from "@/lib/sync/bus";
 import { tableToDomains } from "@/lib/sync/domains";
@@ -74,7 +75,7 @@ const pullError = (table: string, response: RemoteResponse) =>
   new PullError(`${table}: ${response.error?.code || response.error?.message}`, isTransient(response));
 
 // Without these the local copy cannot run the point of sale.
-const CORE_TABLES: readonly MirroredTable[] = ["products", "categories", "shifts", "sales", "sale_items"];
+const CORE_TABLES: readonly MirroredTable[] = ["products", "shifts", "sales"];
 
 async function fetchTable(table: MirroredTable): Promise<Row[] | null> {
   const { max, order } = LIMITS[table] ?? { max: 5000 };
@@ -271,6 +272,19 @@ async function pull(requested: MirroredTable[]): Promise<boolean> {
       }
       const lines = await fetchChildren(table, child.key, (fresh[child.parent] ?? []).map((row) => row.id));
       fresh[table] = lines.map((row) => normalizeRow(table, row));
+    }
+    if (fresh.sales && (columns.sale_items === null || !(fresh.sale_items && fresh.sale_items.length > 0))) {
+      const embedded = explodeSaleItems(fresh.sales);
+      if (embedded.length > 0 || columns.sale_items === null) {
+        fresh.sale_items = embedded;
+      }
+    }
+    if (fresh.sale_refunds && (columns.sale_refund_items === null || !(fresh.sale_refund_items && fresh.sale_refund_items.length > 0))) {
+      const exploded = explodeReturnItems(fresh.sale_refunds);
+      fresh.sale_refunds = exploded.refunds;
+      if (exploded.refundItems.length > 0 || columns.sale_refund_items === null) {
+        fresh.sale_refund_items = exploded.refundItems;
+      }
     }
     if (columns.sale_refunds === null) {
       const built = deriveRefunds(fresh.sales ?? [], fresh.sale_items ?? []);

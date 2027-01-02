@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { createPortal } from "react-dom";
-import { CloudAlert, CloudCheck, CloudUpload, RefreshCw, WifiOff } from "lucide-react";
+import { CloudAlert, CloudCheck, CloudUpload, WifiOff } from "lucide-react";
 
 import { StoragePersistence } from "@/components/offline/StoragePersistence";
 import { Dialog } from "@/components/ui/Dialog";
@@ -163,7 +163,7 @@ function Diagnostics({ report }: { report: OfflineFirstReport | null }) {
 }
 
 export function SyncStatusBar({ compact = false }: { compact?: boolean }) {
-  const { online, pending, failed, items, legacySales, settingsPending, message, syncNow, retryFailed, contract } = useOfflineSync();
+  const { online, pending, failed, items, legacySales, settingsPending, message, retryFailed, contract } = useOfflineSync();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
 
@@ -192,12 +192,7 @@ export function SyncStatusBar({ compact = false }: { compact?: boolean }) {
         <Icon icon={icon} size="sm" />
         <span role="status" className={cn("font-medium", compact && "max-w-48 truncate")}>{label}</span>
       </button>
-      {compact ? null : (
-        <button type="button" onClick={() => void syncNow()} className="btn-ghost">
-          <Icon icon={RefreshCw} />
-          مزامنة الآن
-        </button>
-      )}
+      {compact ? null : null}
 
       {/* The header's backdrop filter would otherwise clip a fixed dialog. */}
       {open
@@ -212,10 +207,7 @@ export function SyncStatusBar({ compact = false }: { compact?: boolean }) {
                     <button type="button" className="btn-secondary" disabled={failed === 0} onClick={() => void retryFailed()}>
                       إعادة محاولة الفاشل
                     </button>
-                    <button type="button" className="btn-primary" onClick={() => void syncNow()}>
-                      <Icon icon={RefreshCw} />
-                      مزامنة الآن
-                    </button>
+                    <p className="text-sm text-zinc-600">تتم المزامنة تلقائيًا عند عودة الاتصال.</p>
                   </div>
                 </div>
                 <Diagnostics report={contract} />

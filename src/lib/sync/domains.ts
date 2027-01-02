@@ -41,29 +41,38 @@ export function domainsForMutation(mutation: MutationName): SyncDomain[] {
 export function tableToDomains(table: string): SyncDomain[] {
   switch (table) {
     case "store_settings":
+    case "pos3_settings":
       return ["settings", "all"];
     case "profiles":
     case "pos_users":
+    case "pos3_users":
       return ["profiles"];
     case "products":
+    case "pos3_products":
     case "stock_movements":
       return ["products", "reports"];
     case "categories":
       return ["categories", "products"];
     case "sales":
+    case "pos3_sales":
     case "sale_items":
     case "sale_refunds":
+    case "pos3_returns":
       return ["sales", "products", "customers", "shifts", "reports"];
     case "customers":
+    case "pos3_customers":
       return ["customers", "reports"];
     case "suppliers":
       return ["suppliers", "reports"];
     case "purchases":
+    case "pos3_purchases":
     case "purchase_items":
       return ["purchases", "products", "suppliers", "reports"];
     case "shifts":
+    case "pos3_shifts":
       return ["shifts", "expenses", "reports"];
     case "expenses":
+    case "pos3_expenses":
       return ["expenses", "shifts", "reports"];
     case "payments":
       return ["customers", "suppliers", "sales", "purchases", "reports"];

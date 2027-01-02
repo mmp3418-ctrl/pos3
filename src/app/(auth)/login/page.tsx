@@ -12,7 +12,7 @@ import { getSupabasePublicConfig } from "@/lib/env";
 import { createPublicClient } from "@/lib/supabase/public";
 
 const FALLBACK_BRANDING: PublicStoreBranding = {
-  store_name: "منظومة المتجر",
+  store_name: "محل احمد لمواد التنظيف",
   logo_url: null,
 };
 

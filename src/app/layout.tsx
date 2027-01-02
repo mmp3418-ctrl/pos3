@@ -15,13 +15,13 @@ const ibmPlexArabic = IBM_Plex_Sans_Arabic({
 });
 
 export const metadata: Metadata = {
-  title: "منظومة المتجر",
+  title: "محل احمد لمواد التنظيف",
   description: "نظام نقاط البيع وإدارة المتجر",
-  applicationName: "منظومة المتجر",
+  applicationName: "محل احمد لمواد التنظيف",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    title: "منظومة المتجر",
+    title: "محل احمد لمواد التنظيف",
     statusBarStyle: "default",
   },
   icons: {

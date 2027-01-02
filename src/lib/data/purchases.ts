@@ -60,33 +60,16 @@ export async function loadPurchasesModule(remote: AppDb): Promise<{
       ? await db.from("suppliers").select("id, name, phone, balance").order("name").limit(500)
       : suppliersCanonical;
 
-  const purchasesCanonical = await db
+  const purchasesResult = await db
     .from("purchases")
-    .select(
-      "id, invoice_number, supplier_id, total, paid_amount, remaining_amount, payment_method, status, created_at",
-    )
+    .select("*")
     .order("created_at", { ascending: false })
     .limit(200);
-  const purchasesResult =
-    purchasesCanonical.error && isMissingColumn(purchasesCanonical.error, "remaining_amount")
-      ? await db
-          .from("purchases")
-          .select(
-            "id, invoice_number, supplier_id, total, paid_amount, payment_method, status, created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(200)
-      : purchasesCanonical;
 
-  const productsResult = await db
-    .from("products")
-    .select("id, name, cost_price")
-    .eq("is_active", true)
-    .order("name")
-    .limit(1000);
+  const productsResult = await db.from("products").select("*").order("name").limit(1000);
 
-  if (suppliersResult.error || purchasesResult.error || productsResult.error) {
-    throw new Error("تعذر تحميل المشتريات والموردين.");
+  if (purchasesResult.error || productsResult.error) {
+    throw new Error("تعذر تحميل المشتريات.");
   }
 
   const supplierRows = (suppliersResult.data ?? []) as Array<{
@@ -132,9 +115,9 @@ export async function loadPurchasesModule(remote: AppDb): Promise<{
         id: purchase.id,
         invoice_number: purchase.invoice_number,
         supplier_id: purchase.supplier_id,
-        supplier_name: purchase.supplier_id
-          ? (supplierNameById[purchase.supplier_id] ?? null)
-          : null,
+        supplier_name:
+          (purchase as { supplier_name?: string | null }).supplier_name ??
+          (purchase.supplier_id ? (supplierNameById[purchase.supplier_id] ?? null) : null),
         total_minor: totalMinor,
         paid_minor: paidMinor,
         remaining_minor: remainingMinor,
@@ -146,7 +129,12 @@ export async function loadPurchasesModule(remote: AppDb): Promise<{
     products: (productsResult.data ?? []).map((product) => ({
       id: product.id,
       name: product.name,
-      cost_price_minor: toMinor(product.cost_price, scale),
+      cost_price_minor: toMinor(
+        (product as { wholesale_price?: string | number; cost_price?: string | number; price?: string | number }).wholesale_price ??
+          (product as { cost_price?: string | number }).cost_price ??
+          (product as { price?: string | number }).price,
+        scale,
+      ),
     })),
     currency_code: store.currency_code,
     locale: store.locale,
@@ -187,6 +175,7 @@ export async function completePurchase(
   db: AppDb,
   input: {
     supplierId: string | null;
+    supplierName?: string | null;
     paidAmount: string;
     paymentMethod: PaymentMethod;
     items: Array<{ product_id: string; qty: string; unit_cost: string }>;
@@ -224,6 +213,7 @@ export async function completePurchase(
     kind: "purchase_complete",
     payload: {
       supplier_id: input.supplierId,
+      supplier_name: input.supplierName ?? null,
       paid_amount: minorToDecimalString(paidMinor, scale),
       payment_method: input.paymentMethod,
       items,
@@ -234,12 +224,21 @@ export async function completePurchase(
     return { error: local.error };
   }
 
-  const { error } = await callPosRpc(db as unknown as SupabaseClient, "complete_purchase", {
+  let { error } = await callPosRpc(db as unknown as SupabaseClient, "pos3_create_purchase", {
     p_supplier_id: input.supplierId,
+    p_supplier_name: input.supplierName ?? null,
     p_paid_amount: minorToDecimalString(paidMinor, scale),
     p_payment_method: input.paymentMethod,
     p_items: items,
   });
+  if (error && (error.code === "PGRST202" || error.code === "PGRST205")) {
+    ({ error } = await callPosRpc(db as unknown as SupabaseClient, "complete_purchase", {
+      p_supplier_id: input.supplierId,
+      p_paid_amount: minorToDecimalString(paidMinor, scale),
+      p_payment_method: input.paymentMethod,
+      p_items: items,
+    }));
+  }
 
   if (error) {
     if (error.code === "PGRST202" || error.code === "PGRST205" || error.message?.includes("complete_purchase")) {

@@ -2,7 +2,7 @@ import { RoleGuard } from "@/components/auth/RoleGuard";
 import { SettingsInstantPage } from "@/components/settings/SettingsInstantPage";
 
 export const metadata = {
-  title: "الإعدادات | منظومة المتجر",
+  title: "الإعدادات | محل احمد لمواد التنظيف",
 };
 
 export default async function SettingsPage({

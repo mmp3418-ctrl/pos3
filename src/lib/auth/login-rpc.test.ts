@@ -9,8 +9,14 @@ import {
   LOGIN_RPC_NAMES,
 } from "./login-rpc";
 
-test("login discovery prefers authenticate_pos_user and keeps repo fallbacks", () => {
-  assert.deepEqual([...LOGIN_RPC_NAMES], ["authenticate_pos_user", "verify_pos_login", "pos_login"]);
+test("login discovery prefers pos3 login functions and keeps repo fallbacks", () => {
+  assert.deepEqual([...LOGIN_RPC_NAMES], [
+    "pos3_authenticate_user",
+    "pos3_login",
+    "authenticate_pos_user",
+    "verify_pos_login",
+    "pos_login",
+  ]);
   assert.deepEqual(loginRpcArgs("Admin", "secret"), { p_username: "Admin", p_password: "secret" });
 });
 

@@ -12,9 +12,10 @@ export type RemoteSetupState = {
 };
 
 /**
- * Whether the store is ready for login. Zero users or uninitialized settings
- * keep the device on first-time setup. A local completion flag covers compact
- * schemas that have no setup_completed column.
+ * Whether the store is ready for login. Uninitialized settings keep the device
+ * on first-time setup. A settings row without `setup_completed` is treated as
+ * ready so RLS-hidden `pos3_users` rows do not reopen setup. A local completion
+ * flag covers compact schemas that have no setup_completed column.
  */
 export function resolveStoreConfigured(
   { hasUsers, setupCompleted }: RemoteSetupState,
@@ -27,10 +28,13 @@ export function resolveStoreConfigured(
         ? false
         : localCompleted;
 
+  if (setupReady === true) {
+    return true;
+  }
   if (hasUsers === false || setupReady === false) {
     return false;
   }
-  if (hasUsers === true && setupReady === true) {
+  if (hasUsers === true) {
     return true;
   }
   return null;

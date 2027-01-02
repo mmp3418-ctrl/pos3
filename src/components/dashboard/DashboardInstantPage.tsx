@@ -14,17 +14,21 @@ const EMPTY_KPIS: StoreKpis = {
   low_stock_count: 0,
   net_profit_minor: 0,
   customers_count: 0,
+  purchases_count: 0,
+  purchases_total_minor: 0,
+  shifts_count: 0,
   revenue_series: [],
   category_sales: [],
   top_products: [],
   recent_orders: [],
+  low_stock_alerts: [],
   customer_locations: [],
   currency_code: "LYD",
   locale: "ar-LY",
 };
 
 export function DashboardInstantPage({
-  title = "لوحة المبيعات",
+  title = "لوحة التحكم",
 }: {
   title?: string;
 }) {

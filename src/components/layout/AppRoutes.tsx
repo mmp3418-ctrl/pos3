@@ -11,11 +11,13 @@ import { AppLink } from "@/components/layout/AppLink";
 import { PosInstantPage } from "@/components/pos/PosInstantPage";
 import { ProductsPageView } from "@/components/products/ProductsPageView";
 import { PurchasesInstantPage } from "@/components/purchases/PurchasesInstantPage";
+import { ReportsInstantPage } from "@/components/reports/ReportsInstantPage";
 import { SalesInstantPage } from "@/components/sales/SalesInstantPage";
 import { SettingsInstantPage } from "@/components/settings/SettingsInstantPage";
 import { Icon } from "@/components/ui/Icon";
 import { navigate, readLocation, subscribeLocation } from "@/lib/navigation/client";
 import { DASHBOARD_TITLES, resolveAppHref, type AppLocation } from "@/lib/navigation/routes";
+import { POS3_STORE_NAME } from "@/lib/pos3/schema";
 
 /**
  * The address in the browser. A cached shell may have been rendered for
@@ -79,7 +81,7 @@ function pageFor({ pathname, search }: AppLocation): ReactNode {
     case "/purchases":
       return <PurchasesInstantPage />;
     case "/reports":
-      return <DashboardInstantPage title="التقارير" />;
+      return <ReportsInstantPage />;
     case "/settings":
       return <SettingsInstantPage initialTab={new URLSearchParams(search).get("tab") ?? undefined} />;
     default:
@@ -97,7 +99,7 @@ export function AppRoutes({ location, fallback }: { location: AppLocation & { kn
     if (readLocation() !== `${pathname}${search}`) {
       navigate(`${pathname}${search}`, { replace: true });
     }
-    document.title = `${DASHBOARD_TITLES[pathname]} | منظومة المتجر`;
+    document.title = `${DASHBOARD_TITLES[pathname]} | ${POS3_STORE_NAME}`;
   }, [known, pathname, search]);
 
   if (!known) {

@@ -38,7 +38,7 @@ type ShellState = {
 const FALLBACK_SHELL: ShellState = {
   storeSettings: {
     ...DEFAULT_STORE_SETTINGS,
-    store_name: "منظومة المتجر",
+    store_name: "محل احمد لمواد التنظيف",
     uninitialized: true,
   },
   profile: {

@@ -3,6 +3,7 @@ import type { AppDb } from "@/lib/data/db";
 import { loadStoreSettings } from "@/lib/data/settings";
 import { loadProductSkus } from "@/lib/products/sku";
 import type { PosCategory, PosCustomer, PosProduct, PosStore } from "@/lib/pos/types";
+import { isMissingRelation } from "@/lib/sales/schema";
 
 function asNumber(value: string | number | null | undefined): number {
   if (typeof value === "number") {
@@ -24,43 +25,15 @@ export async function loadPosCatalog(supabase: AppDb): Promise<{
 }> {
 
   const skusLoading = loadProductSkus(supabase);
-  const [storeSettings, categoriesResult, productsPrimary, customersResult] =
+  const [storeSettings, categoriesResult, productsResult, customersResult] =
     await Promise.all([
       loadStoreSettings(supabase),
       supabase.from("categories").select("id, name").order("name"),
-      supabase
-        .from("products")
-        .select(
-          "id, category_id, name, barcode, sale_price, wholesale_price, cost_price, stock_qty, is_active",
-        )
-        .eq("is_active", true)
-        .order("name"),
+      supabase.from("products").select("*").order("name"),
       supabase.from("customers").select("id, name, phone, balance").order("name"),
     ]);
 
-  const productsFallback =
-    productsPrimary.error &&
-    (productsPrimary.error.message.includes("wholesale_price") ||
-      productsPrimary.error.message.includes("cost_price"))
-      ? await supabase
-          .from("products")
-          .select("id, category_id, name, barcode, sale_price, stock_qty, is_active")
-          .eq("is_active", true)
-          .order("name")
-      : null;
-
-  const productsResult = productsFallback ?? productsPrimary;
-  const productRows = (productsResult.data ?? []) as Array<{
-    id: string;
-    category_id: string | null;
-    name: string;
-    barcode: string | null;
-    sale_price: number | string;
-    wholesale_price?: number | string | null;
-    cost_price?: number | string | null;
-    stock_qty: number | string;
-    is_active: boolean;
-  }>;
+  const productRows = (productsResult.data ?? []) as Array<Record<string, unknown> & { id: string; name: string }>;
 
   const currency = storeSettings.currency_code;
   const locale = storeSettings.locale;
@@ -92,13 +65,15 @@ export async function loadPosCatalog(supabase: AppDb): Promise<{
       ? (customersWithStatus.data ?? [])
       : (customersResult.data ?? []);
 
-  if (categoriesResult.error || productsResult.error || customersResult.error) {
+  if (productsResult.error || customersResult.error) {
     throw new Error(
-      categoriesResult.error?.message ||
-        productsResult.error?.message ||
+      productsResult.error?.message ||
         customersResult.error?.message ||
         "تعذر تحميل أصناف نقطة البيع.",
     );
+  }
+  if (categoriesResult.error && !isMissingRelation(categoriesResult.error, "categories")) {
+    throw new Error(categoriesResult.error.message || "تعذر تحميل أصناف نقطة البيع.");
   }
 
   const skus = await skusLoading;
@@ -119,15 +94,15 @@ export async function loadPosCatalog(supabase: AppDb): Promise<{
     categories,
     products: productRows.map((product) => ({
       id: product.id,
-      category_id: product.category_id,
+      category_id: typeof product.category_id === "string" ? product.category_id : null,
       name: product.name,
-      barcode: product.barcode,
+      barcode: typeof product.barcode === "string" ? product.barcode : null,
       sku: skus.get(product.id) ?? null,
-      sale_price_minor: majorToMinor(asNumber(product.sale_price), scale),
-      wholesale_price_minor: majorToMinor(asNumber(product.wholesale_price), scale),
-      cost_price_minor: majorToMinor(asNumber(product.cost_price), scale),
-      stock_qty: asNumber(product.stock_qty),
-      is_active: product.is_active,
+      sale_price_minor: majorToMinor(asNumber((product.price ?? product.sale_price) as string | number | null), scale),
+      wholesale_price_minor: majorToMinor(asNumber(product.wholesale_price as string | number | null), scale),
+      cost_price_minor: majorToMinor(asNumber(product.cost_price as string | number | null), scale),
+      stock_qty: asNumber((product.stock ?? product.quantity ?? product.stock_qty) as string | number | null),
+      is_active: product.is_active !== false,
     })),
     customers: customers.map((customer) => ({
       id: customer.id,

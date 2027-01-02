@@ -1,7 +1,7 @@
 import { CustomersInstantPage } from "@/components/customers/CustomersInstantPage";
 
 export const metadata = {
-  title: "العملاء والديون | منظومة المتجر",
+  title: "العملاء والديون | محل احمد لمواد التنظيف",
 };
 
 export default function CustomersPage() {

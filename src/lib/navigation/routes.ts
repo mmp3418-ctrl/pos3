@@ -20,7 +20,7 @@ export const DASHBOARD_TITLES: Record<string, string> = {
   "/customers": "العملاء والديون",
   "/purchases": "المشتريات",
   "/expenses": "المصروفات والورديات",
-  "/shifts": "الورديات والمصروفات",
+  "/shifts": "المصروفات والورديات",
   "/reports": "التقارير",
   "/settings": "الإعدادات",
 };

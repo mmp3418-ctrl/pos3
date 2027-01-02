@@ -48,7 +48,7 @@ export function DashboardChrome({
   const routeAllowed = !profile.id || canAccessPath(profile, pathname);
 
   return (
-    <div className="flex min-h-dvh overflow-x-clip bg-background text-sm text-zinc-900">
+    <div className="flex min-h-dvh overflow-x-clip bg-[#1a1d23] text-sm text-zinc-900">
       <Sidebar
         role={session.profile.role}
         pathname={pathname}
@@ -67,7 +67,7 @@ export function DashboardChrome({
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar session={session} onOpenMenu={() => setIsMobileNavOpen(true)} />
         <OfflineBanner />
-        <main className="app-main min-w-0 flex-1 p-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:p-6 lg:px-8">
+        <main className="app-main min-w-0 flex-1 rounded-s-3xl bg-[#f4f5f7] p-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:p-6 lg:px-8">
           <SettingsSyncBanner />
           <LowStockBanner pathname={pathname} />
           {!routeAllowed ? (

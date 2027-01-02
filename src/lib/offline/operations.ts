@@ -40,6 +40,7 @@ export type OperationPayloads = {
   supplier_payment: { supplier_id: string; amount: string; payment_method: string; note: string | null };
   purchase_complete: {
     supplier_id: string | null;
+    supplier_name?: string | null;
     paid_amount: string;
     payment_method: string;
     items: Array<{ product_id: string; qty: string; unit_cost: string }>;
@@ -499,7 +500,7 @@ function planPurchase(log: EffectLog, ctx: PlanContext, p: OperationPayloads["pu
   if (paid > total) {
     reject("المبلغ المدفوع لا يمكن أن يتجاوز إجمالي الشراء.");
   }
-  if (paid < total && !p.supplier_id) {
+  if (paid < total && !p.supplier_id && !text(p.supplier_name)) {
     reject("الشراء الآجل يتطلب تحديد مورد.");
   }
   log.insert("purchases", {
@@ -507,6 +508,7 @@ function planPurchase(log: EffectLog, ctx: PlanContext, p: OperationPayloads["pu
     client_sync_id: ctx.id,
     invoice_number: localInvoiceNumber(ctx.id),
     supplier_id: p.supplier_id,
+    supplier_name: text(p.supplier_name) || null,
     created_by: ctx.actor.id,
     subtotal: decimal(total),
     total: decimal(total),

@@ -66,8 +66,8 @@ function NavLink({
       className={cn(
         "group flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-zinc-900/15 lg:min-h-10",
         isActive
-          ? "bg-sidebar-active font-semibold text-sidebar-active-foreground"
-          : "font-medium text-sidebar-muted hover:bg-zinc-100/80 hover:text-sidebar-foreground",
+          ? "bg-white/12 font-semibold text-white"
+          : "font-medium text-zinc-300 hover:bg-white/8 hover:text-white",
       )}
       aria-current={isActive ? "page" : undefined}
     >
@@ -75,7 +75,7 @@ function NavLink({
         icon={item.icon}
         className={cn(
           "transition-colors duration-150",
-          isActive ? "text-primary" : "text-zinc-500 group-hover:text-sidebar-foreground",
+          isActive ? "text-white" : "text-zinc-400 group-hover:text-white",
         )}
       />
       <span className="truncate">{item.label}</span>
@@ -114,7 +114,7 @@ export function Sidebar({ role, pathname, store, isMobileOpen, onClose, footer }
       <aside
         id="dashboard-nav"
         className={cn(
-          "no-print fixed inset-y-0 start-0 z-40 flex w-64 max-w-[85vw] shrink-0 flex-col border-e border-zinc-200/80 bg-sidebar pt-[env(safe-area-inset-top)] text-sidebar-foreground transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:max-w-none lg:translate-x-0",
+          "no-print fixed inset-y-0 start-0 z-40 flex w-64 max-w-[85vw] shrink-0 flex-col border-e border-white/10 bg-[#1c1f26] pt-[env(safe-area-inset-top)] text-zinc-100 transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:max-w-none lg:translate-x-0",
           isMobileOpen
             ? "translate-x-0"
             : "invisible translate-x-full lg:visible lg:translate-x-0",

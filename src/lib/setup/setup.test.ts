@@ -89,6 +89,12 @@ test("unsynced settings override the database until they are sent", () => {
   });
 });
 
+test("a compact pos3 settings row without setup_completed counts as configured", () => {
+  assert.equal(resolveSetupCompleted(undefined, null), true);
+  assert.equal(resolveSetupCompleted(false, null), false);
+  assert.equal(resolveSetupCompleted(true, null), true);
+});
+
 test("setup stays open until users exist and store settings are initialized", () => {
   const configured = (hasUsers: boolean | null, setupCompleted: boolean | null, local: boolean | null = null) =>
     resolveStoreConfigured({ hasUsers, setupCompleted }, local);
@@ -96,12 +102,13 @@ test("setup stays open until users exist and store settings are initialized", ()
   assert.equal(configured(true, true), true);
   assert.equal(configured(true, false), false);
   assert.equal(configured(true, false, true), true);
-  assert.equal(configured(false, true), false);
+  assert.equal(configured(false, true), true);
   assert.equal(configured(false, false), false);
   assert.equal(configured(null, false), false);
   assert.equal(configured(true, null), null);
   assert.equal(configured(true, null, true), true);
   assert.equal(configured(null, null), null);
+  assert.equal(configured(null, true), true);
 });
 
 test("has_pos_users answers are read defensively", () => {

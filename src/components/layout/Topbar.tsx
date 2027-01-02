@@ -35,7 +35,7 @@ export function Topbar({ session, onOpenMenu }: TopbarProps) {
   }
 
   return (
-    <header className="app-header no-print sticky top-0 z-20 flex min-h-16 items-center justify-between gap-2 border-b border-zinc-200/80 bg-white/85 px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur-md sm:gap-4 sm:px-6 lg:px-8">
+    <header className="app-header no-print sticky top-0 z-20 flex min-h-16 items-center justify-between gap-2 border-b border-white/10 bg-[#1c1f26] px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] text-zinc-100 sm:gap-4 sm:px-6 lg:px-8">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <button
           type="button"

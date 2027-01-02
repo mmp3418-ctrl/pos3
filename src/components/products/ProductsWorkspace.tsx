@@ -4,7 +4,6 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import { createPortal } from "react-dom";
 import {
   ArrowUpDown,
-  Barcode,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -35,7 +34,7 @@ import { formatCurrency, normalizeBarcodeInput } from "@/lib/format";
 import { getCurrencyScale, minorToDecimalString } from "@/lib/money";
 import { catalogToCsv } from "@/lib/products/csv";
 import { importCatalogFile } from "@/lib/products/import-catalog";
-import { openAddProduct, openBarcodePreview } from "@/lib/products/add-product-ui";
+import { openAddProduct } from "@/lib/products/add-product-ui";
 import type { CatalogCategory, CatalogProduct, CatalogStore } from "@/lib/products/types";
 import { formatQty, milliToQtyString, qtyToMilli } from "@/lib/qty";
 import { createClient } from "@/lib/supabase/client";
@@ -127,10 +126,6 @@ export function ProductsWorkspace({
   const importInputRef = useRef<HTMLInputElement>(null);
   const toolbarSlot = useSyncExternalStore(subscribeNever, readToolbarSlot, () => null);
   const lowStockMilli = qtyToMilli(storeSettings.low_stock_threshold);
-
-  const categoryNameById = useMemo(() => {
-    return Object.fromEntries(liveCategories.map((category) => [category.id, category.name]));
-  }, [liveCategories]);
 
   const filtered = useMemo(() => {
     const query = search.trim();
@@ -271,19 +266,6 @@ export function ProductsWorkspace({
     setLowStockOnly(false);
     setStatusFilter("all");
     setPage(1);
-  }
-
-  function previewLabel(product: CatalogProduct) {
-    if (!product.barcode) {
-      setActionError("لا يوجد باركود لهذا الصنف.");
-      return;
-    }
-    openBarcodePreview({
-      id: product.id,
-      name: product.name,
-      barcode: product.barcode,
-      salePriceMinor: product.sale_price_minor,
-    });
   }
 
   const toolbar = (
@@ -451,13 +433,9 @@ export function ProductsWorkspace({
                 <thead>
                   <tr>
                     <th className="py-3 text-start">الصنف</th>
-                    <th className="py-3 text-start">الباركود</th>
-                    <th className="py-3 text-start">التصنيف</th>
-                    {isAdmin ? <th className="py-3 text-end">التكلفة</th> : null}
                     <th className="py-3 text-end">سعر البيع</th>
                     <th className="py-3 text-end">سعر الجملة</th>
                     <th className="py-3 text-end">المخزون</th>
-                    <th className="py-3 text-start">الحالة</th>
                     <th className="py-3 text-end">
                       <span className="sr-only">إجراءات</span>
                     </th>
@@ -470,19 +448,6 @@ export function ProductsWorkspace({
                     return (
                       <tr key={product.id} className="border-t border-zinc-200/80">
                         <td className="min-w-40 py-2.5 font-medium">{product.name}</td>
-                        <td dir="ltr" className="py-2.5 text-zinc-500 tabular-nums font-medium">
-                          {product.barcode ?? "—"}
-                        </td>
-                        <td className="py-2.5 text-zinc-500">
-                          {product.category_id
-                            ? (categoryNameById[product.category_id] ?? "—")
-                            : "—"}
-                        </td>
-                        {isAdmin ? (
-                          <td className="py-2.5 text-end text-zinc-500 tabular-nums font-medium">
-                            {money(product.cost_price_minor)}
-                          </td>
-                        ) : null}
                         <td className="py-2.5 text-end tabular-nums font-medium">
                           {money(product.sale_price_minor)}
                         </td>
@@ -503,9 +468,6 @@ export function ProductsWorkspace({
                             {formatQty(product.stock_qty_milli)}
                           </span>
                         </td>
-                        <td className="py-2.5 whitespace-nowrap text-zinc-500">
-                          {product.is_active ? "نشط" : "غير نشط"}
-                        </td>
                         <td className="py-2.5">
                           <div className="-me-2.5 flex justify-end">
                             {isAdmin ? (
@@ -519,7 +481,6 @@ export function ProductsWorkspace({
                               name={product.name}
                               onToggle={() => pinned.toggle(product.id)}
                             />
-                            <RowAction icon={Barcode} label="ملصق" name={product.name} onClick={() => previewLabel(product)} />
                             {isAdmin && ALLOW_PRODUCT_DELETE ? (
                               <RowAction
                                 icon={product.is_active ? EyeOff : Eye}

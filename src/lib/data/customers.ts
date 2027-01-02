@@ -105,12 +105,21 @@ export async function recordCustomerPayment(
     return { error: local.error };
   }
 
-  const { error } = await callPosRpc(db as unknown as SupabaseClient, "record_customer_payment", {
+  let { error } = await callPosRpc(db as unknown as SupabaseClient, "pos3_record_customer_payment", {
     p_customer_id: input.customerId,
     p_amount: input.amount,
     p_payment_method: input.paymentMethod,
     p_note: input.note,
+    p_idempotency_key: `${input.customerId}:${input.amount}:${Date.now()}`,
   });
+  if (error && (error.code === "PGRST202" || error.code === "PGRST205")) {
+    ({ error } = await callPosRpc(db as unknown as SupabaseClient, "record_customer_payment", {
+      p_customer_id: input.customerId,
+      p_amount: input.amount,
+      p_payment_method: input.paymentMethod,
+      p_note: input.note,
+    }));
+  }
 
   if (error) {
     return { error: getCustomerErrorMessage(error, "تعذر تسجيل دفعة العميل.") };

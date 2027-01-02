@@ -1,16 +1,13 @@
 "use client";
 
 import {
-  Archive,
   ArrowLeftRight,
   Banknote,
   CircleAlert,
   CreditCard,
   Minus,
   Pause,
-  Play,
   Plus,
-  ReceiptText,
   ShoppingBag,
   Split,
   Trash2,
@@ -31,6 +28,8 @@ type QuickMethod = Extract<PaymentMethod, "cash" | "card" | "transfer">;
 type CartPanelProps = {
   items: CartItem[];
   heldCarts: HeldCart[];
+  customers: Array<{ id: string; name: string; phone: string | null; balance_minor: number }>;
+  selectedCustomerId: string;
   discountInput: string;
   discountMode: DiscountMode;
   subtotalMinor: number;
@@ -45,20 +44,17 @@ type CartPanelProps = {
   checkoutPending: boolean;
   error: string | null;
   priceWarning: string | null;
-  hasLastReceipt: boolean;
   onIncrease: (productId: string) => void;
   onDecrease: (productId: string) => void;
   onRemove: (productId: string) => void;
   onDiscountChange: (value: string) => void;
   onDiscountModeChange: (mode: DiscountMode) => void;
+  onCustomerChange: (customerId: string) => void;
   onHold: () => void;
-  onRecall: () => void;
   onResume: (cartId: string) => void;
-  onLastInvoice: () => void;
   onPay: (method: QuickMethod) => void;
   onSplit: () => void;
   onCancel: () => void;
-  onOpenDrawer: () => void;
   onClose?: () => void;
 };
 
@@ -74,6 +70,8 @@ const STEP_BUTTON =
 export function CartPanel({
   items,
   heldCarts,
+  customers,
+  selectedCustomerId,
   discountInput,
   discountMode,
   subtotalMinor,
@@ -88,20 +86,17 @@ export function CartPanel({
   checkoutPending,
   error,
   priceWarning,
-  hasLastReceipt,
   onIncrease,
   onDecrease,
   onRemove,
   onDiscountChange,
   onDiscountModeChange,
+  onCustomerChange,
   onHold,
-  onRecall,
   onResume,
-  onLastInvoice,
   onPay,
   onSplit,
   onCancel,
-  onOpenDrawer,
   onClose,
 }: CartPanelProps) {
   const actionsDisabled = Boolean(disabled) || checkoutPending;
@@ -125,34 +120,24 @@ export function CartPanel({
             <span className="ms-1 text-zinc-500 tabular-nums font-medium">{items.length}</span>
           ) : null}
         </div>
-        <div className="-me-2 flex items-center">
-          <button
-            type="button"
-            disabled={checkoutLocked}
-            onClick={onHold}
-            className="btn-ghost btn-row"
+        <div className="-me-2 flex min-w-0 flex-1 items-center justify-end">
+          <label className="sr-only" htmlFor="pos-customer">
+            العميل (اختياري للدين)
+          </label>
+          <select
+            id="pos-customer"
+            value={selectedCustomerId}
+            disabled={actionsDisabled}
+            onChange={(event) => onCustomerChange(event.target.value)}
+            className="app-field max-w-48 py-1 text-sm"
           >
-            <Icon icon={Pause} />
-            تعليق
-          </button>
-          <button
-            type="button"
-            disabled={actionsDisabled || heldCarts.length === 0}
-            onClick={onRecall}
-            className="btn-ghost btn-row"
-          >
-            <Icon icon={Play} className="rtl:-scale-x-100" />
-            استرجاع
-          </button>
-          <button
-            type="button"
-            disabled={checkoutPending || !hasLastReceipt}
-            onClick={onLastInvoice}
-            className="btn-ghost btn-row"
-          >
-            <Icon icon={ReceiptText} />
-            آخر فاتورة
-          </button>
+            <option value="">بدون عميل</option>
+            {customers.map((customer) => (
+              <option key={customer.id} value={customer.id}>
+                {customer.name}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -319,53 +304,62 @@ export function CartPanel({
           </p>
         ) : null}
 
-        <div className="space-y-2">
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="الدفع">
-            {PAYMENT_KEYS.map(({ method, label, icon }) => (
-              <button
-                key={method}
-                type="button"
-                disabled={checkoutLocked}
-                onClick={() => onPay(method)}
-                aria-label={`دفع ${label}`}
-                className="btn-primary min-h-12 px-2 active:scale-[0.98]"
-              >
-                <Icon icon={icon} />
-                {label}
-              </button>
+        {heldCarts.length > 0 ? (
+          <ul className="space-y-1 rounded-xl border border-zinc-200/80 p-2 text-sm">
+            {heldCarts.map((cart) => (
+              <li key={cart.id}>
+                <button type="button" className="btn-ghost w-full justify-between px-2" onClick={() => onResume(cart.id)}>
+                  <span>فاتورة معلّقة</span>
+                  <span className="tabular-nums text-zinc-500">{cart.items.length}</span>
+                </button>
+              </li>
             ))}
-          </div>
-          <div className="grid grid-cols-3 gap-2">
+          </ul>
+        ) : null}
+
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label="إجراءات نقطة البيع">
+          {PAYMENT_KEYS.map(({ method, label, icon }) => (
             <button
+              key={method}
               type="button"
               disabled={checkoutLocked}
-              onClick={onSplit}
-              className="btn-secondary px-2 active:scale-[0.98]"
+              onClick={() => onPay(method)}
+              aria-label={`دفع ${label}`}
+              className="btn-primary min-h-12 px-2 active:scale-[0.98]"
             >
-              <Icon icon={Split} />
-              تقسيم
+              <Icon icon={icon} />
+              {label}
             </button>
-            <button
-              type="button"
-              disabled={checkoutPending}
-              onClick={onOpenDrawer}
-              className="btn-secondary px-2 active:scale-[0.98]"
-            >
-              <Icon icon={Archive} />
-              فتح الدرج
-            </button>
-            <button
-              type="button"
-              disabled={checkoutLocked}
-              onClick={onCancel}
-              title="إلغاء الفاتورة (F4)"
-              aria-label="إلغاء الفاتورة"
-              className="btn-ghost px-2 active:scale-[0.98]"
-            >
-              <Icon icon={X} />
-              إلغاء
-            </button>
-          </div>
+          ))}
+          <button
+            type="button"
+            disabled={checkoutLocked}
+            onClick={onSplit}
+            className="btn-secondary min-h-12 px-2 active:scale-[0.98]"
+          >
+            <Icon icon={Split} />
+            تقسيم
+          </button>
+          <button
+            type="button"
+            disabled={checkoutLocked}
+            onClick={onCancel}
+            title="إلغاء الفاتورة (F4)"
+            aria-label="إلغاء الفاتورة"
+            className="btn-ghost min-h-12 px-2 active:scale-[0.98]"
+          >
+            <Icon icon={X} />
+            إلغاء
+          </button>
+          <button
+            type="button"
+            disabled={checkoutLocked}
+            onClick={onHold}
+            className="btn-secondary min-h-12 px-2 active:scale-[0.98]"
+          >
+            <Icon icon={Pause} />
+            تعليق الفاتورة
+          </button>
         </div>
       </div>
     </aside>

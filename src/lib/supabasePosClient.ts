@@ -1,10 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { appendDiagnosticLog } from "@/lib/offline/diagnostic-log";
+import { liveTable } from "@/lib/pos3/schema";
 import { isSchemaDetached } from "@/lib/supabase/disconnected";
 
 export const POS_RPC = {
-  login: ["authenticate_pos_user", "verify_pos_login", "pos_login"] as const,
+  login: ["pos3_authenticate_user", "pos3_login", "authenticate_pos_user", "verify_pos_login", "pos_login"] as const,
   listUsers: ["list_pos_users", "list_users", "pos_list_users"] as const,
   createUser: ["create_pos_user", "create_user", "pos_create_user"] as const,
   updateUser: ["update_pos_user", "pos_update_user"] as const,
@@ -14,10 +15,12 @@ export const POS_RPC = {
     "set_pos_user_password",
     "update_pos_user_password",
   ] as const,
-  product: ["upsert_product_sync", "sync_pos_outbox_item"] as const,
-  sale: ["create_sale_atomic", "sync_pos_outbox_item"] as const,
-  shift: ["upsert_shift_sync", "sync_pos_outbox_item"] as const,
-  settings: ["upsert_store_settings_sync", "upsert_store_settings", "save_store_settings"] as const,
+  product: ["pos3_upsert_product", "upsert_product_sync", "sync_pos_outbox_item"] as const,
+  sale: ["pos3_create_sale", "create_sale_atomic", "sync_pos_outbox_item"] as const,
+  shift: ["pos3_open_shift", "pos3_close_shift", "upsert_shift_sync", "sync_pos_outbox_item"] as const,
+  settings: ["pos3_save_settings", "upsert_store_settings_sync", "upsert_store_settings", "save_store_settings"] as const,
+  purchase: ["pos3_create_purchase", "complete_purchase"] as const,
+  payment: ["pos3_record_customer_payment", "record_customer_payment"] as const,
   outbox: ["sync_pos_outbox_item", "sync_operation"] as const,
 };
 
@@ -190,7 +193,7 @@ export async function callPosRpc(
 }
 
 export function tableEndpoint(table: string): string {
-  return `/rest/v1/${table}`;
+  return `/rest/v1/${liveTable(table)}`;
 }
 
 export function logPosTableFailure(

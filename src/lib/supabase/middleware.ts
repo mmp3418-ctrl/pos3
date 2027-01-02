@@ -6,6 +6,7 @@ import { getSupabasePublicConfig } from "@/lib/env";
 import { resolveStoreConfigured } from "@/lib/setup/access";
 import { readRemoteSetupState } from "@/lib/setup/remote";
 import { SETUP_COOKIE, SETUP_PATH, parseSetupFlag } from "@/lib/setup/state";
+import { withLiveTables } from "@/lib/pos3/client";
 import { isSchemaDetached } from "@/lib/supabase/disconnected";
 import { createGuardedFetch } from "@/lib/supabase/network";
 import type { Database } from "@/types/database";
@@ -74,11 +75,13 @@ export async function updateSession(request: NextRequest) {
 
   const signedIn = decodePosSession(request.cookies.get(POS_SESSION_COOKIE)?.value)?.user.is_active === true;
   const localFlag = parseSetupFlag(request.cookies.get(SETUP_COOKIE)?.value);
-  const supabase = createClient<Database>(config.url, config.anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    db: { retry: false },
-    global: { fetch: createGuardedFetch("server") },
-  });
+  const supabase = withLiveTables(
+    createClient<Database>(config.url, config.anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      db: { retry: false },
+      global: { fetch: createGuardedFetch("server") },
+    }),
+  );
   const onSetup = pathname === SETUP_PATH;
   const configured = await readConfigured(supabase, onSetup || !signedIn || localFlag !== true, localFlag);
 

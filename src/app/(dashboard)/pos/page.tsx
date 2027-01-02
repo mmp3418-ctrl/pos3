@@ -1,7 +1,7 @@
 import { PosInstantPage } from "@/components/pos/PosInstantPage";
 
 export const metadata = {
-  title: "نقطة البيع | منظومة المتجر",
+  title: "نقطة البيع | محل احمد لمواد التنظيف",
 };
 
 export default function PosPage() {

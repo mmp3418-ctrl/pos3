@@ -4,6 +4,8 @@ import { getCurrencyScale, majorToMinor } from "@/lib/money";
 import { qtyToMilli } from "@/lib/qty";
 import type { UserRole } from "@/types/database";
 
+import { isMissingRelation } from "@/lib/sales/schema";
+
 import { loadProductSkus } from "./sku";
 import type { CatalogCategory, CatalogProduct, CatalogStore } from "./types";
 
@@ -67,79 +69,20 @@ export async function loadProductsModule(
     categoriesFallback?.error ??
     (categoriesFallback ? null : categoriesWithStatus.error);
 
-  let productsQuery = supabase
-    .from("products")
-    .select(
-      "id, category_id, name, barcode, cost_price, sale_price, wholesale_price, allow_backorder, stock_qty, min_stock_alert, is_active",
-    )
-    .order("name")
-    .limit(1000);
-
-  if (!isAdmin) {
-    productsQuery = productsQuery.eq("is_active", true);
-  }
+  let productsQuery = supabase.from("products").select("*").order("name").limit(1000);
 
   const productsResult = await productsQuery;
-  let productRows: Array<{
-    id: string;
-    category_id: string | null;
-    name: string;
-    barcode: string | null;
-    cost_price: number | string;
-    sale_price: number | string;
-    wholesale_price?: number | string | null;
-    allow_backorder?: boolean | null;
-    stock_qty: number | string;
-    min_stock_alert: number | string;
-    is_active: boolean;
-  }> = productsResult.data ?? [];
-  let productsError = productsResult.error;
+  const productRows = (productsResult.data ?? []) as Array<Record<string, unknown> & { id: string; name: string }>;
+  const productsError = productsResult.error;
 
-  if (isMissingColumn(productsResult.error?.message, "allow_backorder")) {
-    let withoutBackorder = supabase
-      .from("products")
-      .select(
-        "id, category_id, name, barcode, cost_price, sale_price, wholesale_price, stock_qty, min_stock_alert, is_active",
-      )
-      .order("name")
-      .limit(1000);
-
-    if (!isAdmin) {
-      withoutBackorder = withoutBackorder.eq("is_active", true);
-    }
-
-    const withoutBackorderResult = await withoutBackorder;
-    productRows = withoutBackorderResult.data ?? [];
-    productsError = withoutBackorderResult.error;
+  if (productsError) {
+    throw new Error(productsError.message || "تعذر تحميل الأصناف والتصنيفات.");
+  }
+  if (categoriesError && !isMissingRelation(categoriesError, "categories") && !isMissingColumn(categoriesError.message, "categories")) {
+    throw new Error(categoriesError.message || "تعذر تحميل الأصناف والتصنيفات.");
   }
 
-  if (isMissingColumn(productsError?.message, "wholesale_price")) {
-    let fallbackQuery = supabase
-      .from("products")
-      .select(
-        "id, category_id, name, barcode, cost_price, sale_price, stock_qty, min_stock_alert, is_active",
-      )
-      .order("name")
-      .limit(1000);
-
-    if (!isAdmin) {
-      fallbackQuery = fallbackQuery.eq("is_active", true);
-    }
-
-    const fallbackResult = await fallbackQuery;
-    productRows = fallbackResult.data ?? [];
-    productsError = fallbackResult.error;
-  }
-
-  if (categoriesError || productsError) {
-    throw new Error(
-      categoriesError?.message ||
-        productsError?.message ||
-        "تعذر تحميل الأصناف والتصنيفات.",
-    );
-  }
-
-  const skus = await skusLoading;
+  const skus = await skusLoading.catch(() => new Map<string, string | null>());
   const currency = storeSettings.currency_code;
   const locale = storeSettings.locale;
   const scale = getCurrencyScale(currency, locale);
@@ -157,18 +100,18 @@ export async function loadProductsModule(
     categories,
     products: productRows.map((product) => ({
       id: product.id,
-      category_id: product.category_id,
+      category_id: typeof product.category_id === "string" ? product.category_id : null,
       name: product.name,
-      barcode: product.barcode,
+      barcode: typeof product.barcode === "string" ? product.barcode : null,
       sku: skus.get(product.id) ?? null,
-      cost_price_minor: isAdmin ? majorToMinor(asNumber(product.cost_price), scale) : 0,
-      sale_price_minor: majorToMinor(asNumber(product.sale_price), scale),
+      cost_price_minor: isAdmin ? majorToMinor(asNumber(product.cost_price as string | number | null), scale) : 0,
+      sale_price_minor: majorToMinor(asNumber((product.price ?? product.sale_price) as string | number | null), scale),
       wholesale_price_minor: isAdmin
-        ? majorToMinor(asNumber(product.wholesale_price ?? 0), scale)
+        ? majorToMinor(asNumber(product.wholesale_price as string | number | null), scale)
         : 0,
-      stock_qty_milli: qtyToMilli(asNumber(product.stock_qty)),
-      min_stock_alert_milli: qtyToMilli(asNumber(product.min_stock_alert)),
-      is_active: product.is_active,
+      stock_qty_milli: qtyToMilli(asNumber((product.stock ?? product.quantity ?? product.stock_qty) as string | number | null)),
+      min_stock_alert_milli: qtyToMilli(asNumber(product.min_stock_alert as string | number | null)),
+      is_active: product.is_active !== false,
       allow_backorder: product.allow_backorder === true,
     })),
   };

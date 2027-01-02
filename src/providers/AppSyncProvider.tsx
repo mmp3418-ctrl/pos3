@@ -51,6 +51,7 @@ import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { forgetSettingsRow } from "@/lib/offline/reader";
 import { deadline } from "@/lib/offline/remote";
 import { createClient, createSyncClient } from "@/lib/supabase/client";
+import { POS3_REALTIME_TABLES } from "@/lib/pos3/schema";
 import { isSchemaDetached } from "@/lib/supabase/disconnected";
 import { domainsOverlap, emitSyncEvent, subscribeLateRefresh, subscribeSync } from "@/lib/sync/bus";
 import { tableToDomains, type SyncDomain } from "@/lib/sync/domains";
@@ -68,8 +69,10 @@ type AppSyncContextValue = {
 
 const AppSyncContext = createContext<AppSyncContextValue | null>(null);
 
-// Detached POS 3 does not subscribe to Realtime tables.
-const REALTIME_GROUPS: ReadonlyArray<readonly string[]> = [];
+const REALTIME_GROUPS: ReadonlyArray<readonly string[]> = [
+  POS3_REALTIME_TABLES.slice(0, 4),
+  POS3_REALTIME_TABLES.slice(4),
+];
 const RESYNC_GAP_MS = 1500;
 const MODULE_PULL_DELAY_MS = 1500;
 const USERS_POLL_MS = 60_000;
@@ -305,7 +308,7 @@ export function AppSyncProvider({
     });
 
     function queueRealtime(table: string) {
-      if (table === "store_settings") {
+      if (table === "store_settings" || table === "pos3_settings") {
         forgetSettingsRow();
       }
       for (const domain of tableToDomains(table)) {

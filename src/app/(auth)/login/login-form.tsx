@@ -88,11 +88,6 @@ export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
 
     setError(null);
 
-    if (isSchemaDetached()) {
-      setError("طبقة البيانات مفصولة عن القاعدة. الواجهة تعمل بهيكل فارغ حتى يُربط مخطط جديد.");
-      return;
-    }
-
     if (!isConfigured) {
       setError("الاتصال بقاعدة البيانات غير مُعدّ بعد. تواصل مع مسؤول النظام.");
       return;

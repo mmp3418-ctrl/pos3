@@ -4,8 +4,8 @@ type Fields = Record<string, unknown>;
 
 /** Other names a column goes by, in the order they are tried. */
 const ALIASES: Partial<Record<MirroredTable, Record<string, string[]>>> = {
-  products: { sale_price: ["sell_price"] },
-  expenses: { notes: ["note"], category: ["title"] },
+  products: { sale_price: ["price", "sell_price"], stock_qty: ["stock", "quantity"] },
+  expenses: { notes: ["title", "note"], category: ["title"] },
   customers: { notes: ["note"] },
   shifts: { cashier_id: ["user_id", "opened_by"] },
   stock_movements: { movement_type: ["type", "reason"], qty: ["qty_change", "delta_qty"], notes: ["note"] },

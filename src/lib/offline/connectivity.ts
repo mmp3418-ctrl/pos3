@@ -80,8 +80,9 @@ async function probe(): Promise<boolean> {
   const timer = setTimeout(() => controller.abort(), PING_TIMEOUT_MS);
 
   try {
+    const { liveTable } = await import("@/lib/pos3/schema");
     const response = await fetch(
-      `${config.url}/rest/v1/store_settings?select=id&limit=1`,
+      `${config.url}/rest/v1/${liveTable("store_settings")}?select=id&limit=1`,
       {
         method: "GET",
         headers: {

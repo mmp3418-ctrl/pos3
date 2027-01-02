@@ -7,6 +7,7 @@ import type { SettingsPatch } from "@/lib/settings/columns";
 import type { WriteOutcome } from "@/lib/settings/remote-write";
 
 export const STORE_SETTINGS_RPCS = [
+  "pos3_save_settings",
   "upsert_store_settings_sync",
   "upsert_store_settings",
   "save_store_settings",

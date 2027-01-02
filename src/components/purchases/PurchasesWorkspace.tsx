@@ -95,6 +95,7 @@ export function PurchasesWorkspace({
     setError(null);
     const result = await completePurchase(createClient(), {
       supplierId: supplierId || null,
+      supplierName: liveSuppliers.find((entry) => entry.id === supplierId)?.name ?? supplierName,
       paidAmount,
       paymentMethod,
       items: [{ product_id: productId, qty, unit_cost: unitCost }],
