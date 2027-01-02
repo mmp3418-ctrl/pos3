@@ -14,7 +14,7 @@ import { SettingsWorkspace } from "@/components/settings/SettingsWorkspace";
 import { AppSidebar } from "@/components/shell/AppSidebar";
 import { AppTopBar } from "@/components/shell/AppTopBar";
 import { ShellProvider } from "@/components/shell/ShellContext";
-import { rangeForPreset, toIsoDate, type DatePreset } from "@/lib/dates";
+import { cafeToday, rangeForPreset, type DatePreset } from "@/lib/dates";
 import { firstAllowedPage, PAGE_KEYS, type PageKey } from "@/lib/pages";
 import { readSettings, subscribeSettings } from "@/lib/settings";
 import { startCafeSync } from "@/lib/sync";
@@ -34,7 +34,7 @@ export function DashboardShell({
   const [permTick, setPermTick] = useState(0);
   const [search, setSearch] = useState("");
   const [preset, setPreset] = useState<DatePreset>("today");
-  const today = toIsoDate(new Date());
+  const today = cafeToday();
   const [customFrom, setCustomFrom] = useState(today);
   const [customTo, setCustomTo] = useState(today);
 

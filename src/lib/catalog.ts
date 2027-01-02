@@ -3,7 +3,7 @@ import { toMinor } from "@/lib/money";
 import type { CafeProduct } from "@/lib/pos/types";
 import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { fetchTable } from "@/lib/rpc";
-import { mergeByKey, pickRemoteOrCache } from "@/lib/sync-logic";
+import { decrementStock, incrementStock } from "@/lib/pos/product-fields";
 import { pendingOf } from "@/lib/syncEngine";
 
 export const PRODUCTS_CACHE_KEY = "cafe7070.products";
@@ -98,6 +98,36 @@ export function removeCachedProduct(id: string): CafeProduct[] {
   return next;
 }
 
+function payloadLines(payload: unknown): Array<{ product_id: string; qty: number }> {
+  const data = asRecord(payload);
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return items
+    .map((item) => {
+      const line = asRecord(item);
+      const product_id = String(line?.product_id ?? "");
+      const qty = Number(line?.qty ?? 0);
+      if (!product_id || !Number.isFinite(qty) || qty <= 0) {
+        return null;
+      }
+      return { product_id, qty };
+    })
+    .filter((line): line is { product_id: string; qty: number } => Boolean(line));
+}
+
+export function overlayPendingInventory(products: CafeProduct[]): CafeProduct[] {
+  let next = products;
+  for (const item of pendingOf("sale")) {
+    next = decrementStock(next, payloadLines(item.payload));
+  }
+  for (const item of pendingOf("return")) {
+    next = incrementStock(next, payloadLines(item.payload));
+  }
+  for (const item of pendingOf("purchase")) {
+    next = incrementStock(next, payloadLines(item.payload));
+  }
+  return next;
+}
+
 function overlayProductOutbox(base: CafeProduct[]): CafeProduct[] {
   let next = [...base];
   for (const item of pendingOf("product_upsert")) {
@@ -124,8 +154,18 @@ function overlayProductOutbox(base: CafeProduct[]): CafeProduct[] {
 export async function fetchProducts(): Promise<CafeProduct[]> {
   const cached = readCachedProducts();
   const result = await fetchTable("cafe_products");
-  const remote = pickRemoteOrCache(result, cached, mapProduct);
-  const merged = overlayProductOutbox(mergeByKey(remote, [], (product) => product.id));
+  if (result.rows === null || result.missing) {
+    const merged = overlayProductOutbox(cached);
+    writeCachedProducts(merged, true);
+    return merged;
+  }
+  const remote = result.rows.map(mapProduct).filter((row): row is CafeProduct => Boolean(row));
+  if (remote.length === 0 && cached.length > 0) {
+    const merged = overlayProductOutbox(cached);
+    writeCachedProducts(merged, true);
+    return merged;
+  }
+  const merged = overlayPendingInventory(overlayProductOutbox(remote));
   writeCachedProducts(merged, true);
   return merged;
 }

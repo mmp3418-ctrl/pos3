@@ -5,6 +5,8 @@ import { createCafeClient } from "@/lib/supabase";
 import {
   coalesceOutbox,
   dueOutboxHead,
+  isRetryableSyncError,
+  isRpcAcked,
   nextBackoffMs,
   pendingCount,
   SYNC_TABLES,
@@ -30,6 +32,7 @@ const handlers = new Map<SyncOpType, SyncHandler>();
 let flushing = false;
 let hydrating = false;
 let started = false;
+let retryTimer: number | null = null;
 let tableHandler: TableChangeHandler | null = null;
 let hydrateAll: (() => Promise<void>) | null = null;
 
@@ -151,9 +154,28 @@ async function recordSyncOp(item: OutboxItem): Promise<void> {
   ]);
 }
 
+function armRetry(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  if (retryTimer !== null) {
+    return;
+  }
+  if (pendingCount(readOutbox()) === 0) {
+    return;
+  }
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    void flushOutbox().finally(() => {
+      armRetry();
+    });
+  }, 5000);
+}
+
 export async function flushOutbox(): Promise<void> {
   if (flushing || typeof window === "undefined" || !isOnline()) {
     emitStatus();
+    armRetry();
     return;
   }
   flushing = true;
@@ -166,24 +188,34 @@ export async function flushOutbox(): Promise<void> {
       }
       const handler = handlers.get(head.type);
       if (!handler) {
-        queue = queue.slice(1);
+        const attempts = head.attempts + 1;
+        queue = [
+          {
+            ...head,
+            attempts,
+            last_error: "handler",
+            next_retry_at: Date.now() + 5000,
+          },
+          ...queue.slice(1),
+        ];
         writeOutbox(queue);
-        continue;
+        break;
       }
       const result = await handler(head.payload, head);
-      if (result.ok) {
+      if (isRpcAcked(result)) {
         void recordSyncOp(head);
         queue = queue.slice(1);
         writeOutbox(queue);
         continue;
       }
       const attempts = head.attempts + 1;
+      const wait = isRetryableSyncError(result.error) ? 5000 : nextBackoffMs(attempts - 1);
       queue = [
         {
           ...head,
           attempts,
           last_error: result.error,
-          next_retry_at: Date.now() + nextBackoffMs(attempts - 1),
+          next_retry_at: Date.now() + wait,
         },
         ...queue.slice(1),
       ];
@@ -193,6 +225,7 @@ export async function flushOutbox(): Promise<void> {
   } finally {
     flushing = false;
     emitStatus();
+    armRetry();
   }
   if (!flushing && isOnline() && dueOutboxHead(readOutbox(), Date.now())) {
     void flushOutbox();
@@ -218,10 +251,13 @@ function subscribeRealtime(): () => void {
     return () => undefined;
   }
   const channel = client.channel(`cafe_live_${deviceId()}`);
+  const events = ["INSERT", "UPDATE", "DELETE"] as const;
   for (const table of SYNC_TABLES) {
-    channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {
-      tableHandler?.(table);
-    });
+    for (const event of events) {
+      channel.on("postgres_changes", { event, schema: "public", table }, () => {
+        tableHandler?.(table);
+      });
+    }
   }
   channel.subscribe();
   return () => {
@@ -240,6 +276,7 @@ export async function startSyncEngine(hooks: {
   tableHandler = hooks.onTableChange;
   if (started) {
     void hydrateAndFlush();
+    armRetry();
     return () => undefined;
   }
   started = true;
@@ -252,16 +289,13 @@ export async function startSyncEngine(hooks: {
   const onOnline = () => {
     void hydrateAndFlush();
   };
-  const onFlush = () => {
-    void flushOutbox();
-  };
   window.addEventListener("online", onOnline);
   window.addEventListener("focus", onVisible);
   window.addEventListener("pageshow", onVisible);
   document.addEventListener("visibilitychange", onVisible);
-  const timer = window.setInterval(onFlush, 12000);
   const stopRealtime = subscribeRealtime();
   await hydrateAndFlush();
+  armRetry();
   return () => {
     started = false;
     tableHandler = null;
@@ -270,7 +304,10 @@ export async function startSyncEngine(hooks: {
     window.removeEventListener("focus", onVisible);
     window.removeEventListener("pageshow", onVisible);
     document.removeEventListener("visibilitychange", onVisible);
-    window.clearInterval(timer);
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     stopRealtime();
   };
 }

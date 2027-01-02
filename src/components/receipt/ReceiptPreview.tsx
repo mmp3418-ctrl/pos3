@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDateTime } from "@/lib/dates";
 import { formatLyd, toMinor } from "@/lib/money";
 import { PAYMENT_LABELS } from "@/lib/reports";
 import { receiptWidthPx } from "@/lib/print";
@@ -50,9 +51,7 @@ export function ReceiptPreview({
         ) : null}
       </header>
       <p className="mt-3 text-xs text-muted">
-        {new Intl.DateTimeFormat("ar-LY", { dateStyle: "medium", timeStyle: "short" }).format(
-          new Date(sale.created_at),
-        )}
+        {formatDateTime(sale.created_at)}
       </p>
       {settings.show_cashier ? <p className="text-xs text-muted">الكاشير: {sale.cashier}</p> : null}
       <ul className="mt-3 divide-y divide-zinc-100 text-xs">

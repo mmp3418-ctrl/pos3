@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { ConfirmDialog } from "@/components/pos/ConfirmDialog";
 import { Toast } from "@/components/pos/Toast";
-import { toIsoDate } from "@/lib/dates";
+import { cafeToday } from "@/lib/dates";
 import {
   deleteExpenseLocally,
   EXPENSE_CATEGORY_LABELS,
@@ -29,7 +29,7 @@ export function ExpensesWorkspace() {
   const [category, setCategory] = useState<ExpenseCategory>("operating");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<ExpensePayment>("cash");
-  const [date, setDate] = useState(() => toIsoDate(new Date()));
+  const [date, setDate] = useState(() => cafeToday());
   const [notes, setNotes] = useState("");
   const [editing, setEditing] = useState<ExpensePayload | null>(null);
   const [filterCategory, setFilterCategory] = useState<ExpenseCategory | "all">("all");
@@ -67,7 +67,7 @@ export function ExpensesWorkspace() {
     setCategory(row?.category ?? "operating");
     setAmount(row?.amount ?? "");
     setMethod(row?.payment_method ?? "cash");
-    setDate(row?.date ?? toIsoDate(new Date()));
+    setDate(row?.date ?? cafeToday());
     setNotes(row?.notes ?? "");
     setError(null);
   }

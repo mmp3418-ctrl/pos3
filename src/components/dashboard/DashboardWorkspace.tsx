@@ -21,6 +21,7 @@ import { fetchExpenses, readExpenses, subscribeExpenses } from "@/lib/expenses";
 import { formatLyd, formatLydSigned, toMinor } from "@/lib/money";
 import type { SalePayload } from "@/lib/pos/types";
 import { printSaleReceipt } from "@/lib/print";
+import { fetchPurchases, subscribePurchases } from "@/lib/purchases";
 import { PAYMENT_LABELS } from "@/lib/reports";
 import { fetchReturns, readReturns, subscribeReturns } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
@@ -29,21 +30,36 @@ import { readSettings } from "@/lib/settings";
 export function DashboardWorkspace() {
   const { search, range } = useShell();
   const [tick, setTick] = useState(0);
+  const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<"revenue" | "orders">("revenue");
   const [printSale, setPrintSale] = useState<SalePayload | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const products = useMemo(() => readCachedProducts(), [tick]);
 
   useEffect(() => {
+    let cancelled = false;
     const bump = () => setTick((value) => value + 1);
     const stops = [
       subscribeSales(bump),
       subscribeReturns(bump),
       subscribeExpenses(bump),
+      subscribePurchases(bump),
       subscribeProducts(bump),
     ];
-    void Promise.all([fetchSales(), fetchReturns(), fetchExpenses(), fetchProducts()]).then(bump);
+    void Promise.all([
+      fetchSales(),
+      fetchReturns(),
+      fetchExpenses(),
+      fetchPurchases(),
+      fetchProducts(),
+    ]).finally(() => {
+      if (!cancelled) {
+        bump();
+        setReady(true);
+      }
+    });
     return () => {
+      cancelled = true;
       for (const stop of stops) {
         stop();
       }
@@ -99,32 +115,32 @@ export function DashboardWorkspace() {
     {
       key: "sales",
       label: "إجمالي المبيعات",
-      value: formatLyd(current.sales),
-      delta: deltaPercent(current.sales, prior.sales),
+      value: ready ? formatLyd(current.sales) : "…",
+      delta: ready ? deltaPercent(current.sales, prior.sales) : null,
       featured: true,
-      spark,
+      spark: ready ? spark : [],
     },
     {
       key: "invoices",
       label: "عدد الفواتير",
-      value: String(current.invoices),
-      delta: deltaPercent(current.invoices, prior.invoices),
+      value: ready ? String(current.invoices) : "…",
+      delta: ready ? deltaPercent(current.invoices, prior.invoices) : null,
       featured: false,
-      spark: revenueSeries(sales, range.from, range.to, "orders").map((point) => point.value),
+      spark: ready ? revenueSeries(sales, range.from, range.to, "orders").map((point) => point.value) : [],
     },
     {
       key: "expenses",
       label: "المصروفات",
-      value: formatLyd(current.expenses),
-      delta: deltaPercent(current.expenses, prior.expenses),
+      value: ready ? formatLyd(current.expenses) : "…",
+      delta: ready ? deltaPercent(current.expenses, prior.expenses) : null,
       featured: false,
       spark: [] as number[],
     },
     {
       key: "returns",
       label: "المرتجعات",
-      value: formatLyd(current.returns),
-      delta: deltaPercent(current.returns, prior.returns),
+      value: ready ? formatLyd(current.returns) : "…",
+      delta: ready ? deltaPercent(current.returns, prior.returns) : null,
       featured: false,
       spark: [] as number[],
     },
@@ -153,7 +169,9 @@ export function DashboardWorkspace() {
               ) : null}
             </div>
             {card.featured ? (
-              <p className="mt-3 text-xs text-zinc-400">الصافي {formatLydSigned(current.net_sales)}</p>
+              <p className="mt-3 text-xs text-zinc-400">
+                {ready ? `الصافي ${formatLydSigned(current.net_sales)}` : "جارٍ التحميل..."}
+              </p>
             ) : null}
           </article>
         ))}
@@ -184,11 +202,19 @@ export function DashboardWorkspace() {
               ))}
             </div>
           </div>
-          <AreaChart points={series} mode={mode} />
+          {ready ? (
+            <AreaChart points={series} mode={mode} />
+          ) : (
+            <p className="py-16 text-center text-sm text-muted">جارٍ التحميل...</p>
+          )}
         </article>
         <article className="rounded-2xl border border-line bg-card p-5">
           <h2 className="mb-4 text-base font-semibold">المبيعات حسب الفئات</h2>
-          <DonutChart slices={categories} />
+          {ready ? (
+            <DonutChart slices={categories} />
+          ) : (
+            <p className="py-16 text-center text-sm text-muted">جارٍ التحميل...</p>
+          )}
         </article>
       </section>
 
@@ -197,7 +223,9 @@ export function DashboardWorkspace() {
           <div className="border-b border-line px-5 py-4">
             <h2 className="text-base font-semibold">أحدث الفواتير</h2>
           </div>
-          {invoices.length === 0 ? (
+          {!ready ? (
+            <p className="px-5 py-10 text-center text-sm text-muted">جارٍ التحميل...</p>
+          ) : invoices.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-muted">لا توجد فواتير في هذه الفترة.</p>
           ) : (
             <ul className="divide-y divide-zinc-100">
@@ -228,7 +256,9 @@ export function DashboardWorkspace() {
           <div className="border-b border-line px-5 py-4">
             <h2 className="text-base font-semibold">الأصناف الأكثر مبيعاً</h2>
           </div>
-          {top.length === 0 ? (
+          {!ready ? (
+            <p className="px-5 py-10 text-center text-sm text-muted">جارٍ التحميل...</p>
+          ) : top.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-muted">لا توجد مبيعات في هذه الفترة.</p>
           ) : (
             <>

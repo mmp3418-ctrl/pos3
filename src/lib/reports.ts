@@ -38,7 +38,7 @@ export function buildKpis(
   const returnsTotal = sumMinor(returns.filter((row) => inRange(row.created_at, from, to)).map((row) => row.total));
   const purchasesTotal = sumMinor(purchases.filter((row) => inRange(row.created_at, from, to)).map((row) => row.total));
   const expensesTotal = sumMinor(
-    expenses.filter((row) => inRange(`${row.date}T12:00:00`, from, to)).map((row) => row.amount),
+    expenses.filter((row) => inRange(row.date, from, to)).map((row) => row.amount),
   );
   const net = salesTotal - returnsTotal;
   return {

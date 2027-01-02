@@ -103,3 +103,55 @@ export function dueOutboxHead(queue: OutboxItem[], now: number): OutboxItem | nu
 export function pendingCount(queue: OutboxItem[]): number {
   return queue.length;
 }
+
+export function isDedupedData(data: unknown): boolean {
+  if (!data || typeof data !== "object") {
+    return false;
+  }
+  if (Array.isArray(data)) {
+    return data.some(isDedupedData);
+  }
+  const row = data as Record<string, unknown>;
+  return row.deduped === true || row.status === "deduped";
+}
+
+export function isRpcAcked(result: { ok: boolean; data?: unknown; error: string | null }): boolean {
+  if (result.ok) {
+    return true;
+  }
+  if (result.error && /duplicate|idempotency|already exists|23505/i.test(result.error)) {
+    return true;
+  }
+  return isDedupedData(result.data);
+}
+
+export function isRetryableSyncError(error: string | null): boolean {
+  return !error || /offline|network|timeout|fetch|failed to fetch|abort/i.test(error);
+}
+
+export function mergeOutboxStores(local: OutboxItem[], stored: OutboxItem[]): OutboxItem[] {
+  const map = new Map<string, OutboxItem>();
+  for (const item of [...stored, ...local]) {
+    if (!item?.op_key || !item.type) {
+      continue;
+    }
+    const previous = map.get(item.op_key);
+    if (!previous || item.attempts > previous.attempts) {
+      map.set(item.op_key, item);
+    }
+  }
+  return [...map.values()].sort((a, b) => {
+    const byTime = a.created_at.localeCompare(b.created_at);
+    return byTime !== 0 ? byTime : a.op_key.localeCompare(b.op_key);
+  });
+}
+
+export function parseOutboxList(value: unknown): OutboxItem[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(
+    (item): item is OutboxItem =>
+      Boolean(item) && typeof item === "object" && typeof (item as OutboxItem).op_key === "string" && typeof (item as OutboxItem).type === "string",
+  );
+}

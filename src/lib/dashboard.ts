@@ -1,4 +1,4 @@
-import { hourBucket, inRange, toIsoDate } from "@/lib/dates";
+import { addDays, hourBucket, inRange, inclusiveDayCount } from "@/lib/dates";
 import { toMinor } from "@/lib/money";
 import type { CafeProduct } from "@/lib/pos/types";
 import type { ExpensePayload } from "@/lib/expenses";
@@ -82,10 +82,9 @@ export function revenueSeries(
     return buckets;
   }
   const points: SeriesPoint[] = [];
-  const cursor = new Date(`${from}T00:00:00`);
-  const last = new Date(`${to}T00:00:00`);
-  while (cursor.getTime() <= last.getTime()) {
-    const key = toIsoDate(cursor);
+  const days = Math.max(1, inclusiveDayCount(from, to));
+  for (let index = 0; index < days; index += 1) {
+    const key = addDays(from, index);
     const daySales = sales.filter((row) => inRange(row.created_at, key, key));
     points.push({
       key,
@@ -93,7 +92,6 @@ export function revenueSeries(
       value:
         mode === "orders" ? daySales.length : daySales.reduce((sum, sale) => sum + (toMinor(sale.total) ?? 0), 0),
     });
-    cursor.setDate(cursor.getDate() + 1);
   }
   return points;
 }

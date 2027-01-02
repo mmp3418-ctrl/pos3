@@ -1,3 +1,4 @@
+import { toCafeDate } from "@/lib/dates";
 import { fromMinor, toMinor } from "@/lib/money";
 import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
@@ -68,7 +69,7 @@ export function mapExpense(row: unknown): ExpensePayload | null {
     category: mapCategory(data.category),
     amount: fromMinor(amount),
     payment_method: mapPayment(data.payment_method),
-    date: String(data.date ?? data.created_at ?? "").slice(0, 10),
+    date: toCafeDate(String(data.date ?? data.created_at ?? Date.now())),
     notes: String(data.notes ?? ""),
     created_at: String(data.created_at ?? new Date().toISOString()),
   };

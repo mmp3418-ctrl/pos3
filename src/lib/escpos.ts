@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/dates";
 import { formatLyd, toMinor } from "@/lib/money";
 import type { SalePayload } from "@/lib/pos/types";
 import { PAYMENT_LABELS } from "@/lib/reports";
@@ -22,7 +23,7 @@ export function receiptText(sale: SalePayload, settings: CafeSettings): string {
   }
   lines.push("----------------");
   lines.push(
-    new Intl.DateTimeFormat("ar-LY", { dateStyle: "medium", timeStyle: "short" }).format(new Date(sale.created_at)),
+    formatDateTime(sale.created_at),
   );
   if (settings.show_cashier && sale.cashier) {
     lines.push(`الكاشير: ${sale.cashier}`);

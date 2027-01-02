@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
-import { rangeForPreset, type DatePreset } from "@/lib/dates";
+import { cafeToday, rangeForPreset, type DatePreset } from "@/lib/dates";
 import type { PageKey } from "@/lib/pages";
 
 export type ShellContextValue = {
@@ -33,7 +33,7 @@ export function ShellProvider({
 export function useShell(): ShellContextValue {
   const value = useContext(ShellContext);
   if (!value) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = cafeToday();
     return {
       page: "pos",
       search: "",

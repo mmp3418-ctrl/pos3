@@ -1,5 +1,5 @@
 import { createCafeClient } from "@/lib/supabase";
-import { isMissingRelation } from "@/lib/sync-logic";
+import { isDedupedData, isMissingRelation } from "@/lib/sync-logic";
 
 export function isDuplicateMessage(message: string): boolean {
   return /duplicate|idempotency|already exists|23505/i.test(message);
@@ -10,6 +10,9 @@ export async function callRpc(
   shapes: Array<Record<string, unknown>>,
   timeoutMs = 8000,
 ): Promise<{ ok: boolean; data: unknown; error: string | null }> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { ok: false, data: null, error: "offline" };
+  }
   const client = createCafeClient();
   if (!client) {
     return { ok: false, data: null, error: "offline" };
@@ -18,7 +21,7 @@ export async function callRpc(
   for (const args of shapes) {
     try {
       const { data, error } = await client.rpc(name, args).abortSignal(AbortSignal.timeout(timeoutMs));
-      if (!error || isDuplicateMessage(error.message)) {
+      if (!error || isDuplicateMessage(error.message) || isDedupedData(data)) {
         return { ok: true, data, error: null };
       }
       last = error.message || "rpc";
@@ -35,6 +38,9 @@ export async function callRpc(
 export async function fetchTable(
   table: string,
 ): Promise<{ rows: unknown[] | null; missing: boolean }> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { rows: null, missing: false };
+  }
   const client = createCafeClient();
   if (!client) {
     return { rows: null, missing: false };

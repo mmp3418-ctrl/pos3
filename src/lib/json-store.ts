@@ -1,6 +1,9 @@
+import { mergeOutboxStores, parseOutboxList } from "@/lib/sync-logic";
+
 const memory = new Map<string, string>();
 const IDB_NAME = "cafe7070";
 const IDB_STORE = "kv";
+const OUTBOX_STORE_KEY = "cafe7070.outbox";
 
 function parseValue<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) {
@@ -117,12 +120,29 @@ export function readList(key: string): unknown[] {
   return Array.isArray(parsed) ? parsed : [];
 }
 
+function mergeOutboxRaw(localRaw: string | null, idbRaw: string): string {
+  return JSON.stringify(
+    mergeOutboxStores(parseOutboxList(parseValue(localRaw, [])), parseOutboxList(parseValue(idbRaw, []))),
+  );
+}
+
 export async function restorePersistentStore(): Promise<void> {
   if (typeof window === "undefined") {
     return;
   }
   const rows = await idbGetAll();
   for (const [key, value] of rows) {
+    if (key === OUTBOX_STORE_KEY) {
+      const merged = mergeOutboxRaw(readLocal(key), value);
+      memory.set(key, merged);
+      try {
+        window.localStorage.setItem(key, merged);
+      } catch {
+        /* keep memory + idb */
+      }
+      void idbSet(key, merged);
+      continue;
+    }
     if (readLocal(key)) {
       continue;
     }

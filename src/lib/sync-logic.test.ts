@@ -1,84 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-type SyncOpType =
-  | "sale"
-  | "product_upsert"
-  | "product_delete"
-  | "expense_upsert"
-  | "expense_delete"
-  | "settings"
-  | "user_upsert";
-
-type OutboxItem = {
-  op_key: string;
-  device_id: string;
-  type: SyncOpType;
-  entity_id: string;
-  payload: unknown;
-  created_at: string;
-  attempts: number;
-  last_error: string | null;
-  next_retry_at: number;
-};
-
-const COALESCE_GROUPS: SyncOpType[][] = [
-  ["product_upsert", "product_delete"],
-  ["expense_upsert", "expense_delete"],
-  ["settings"],
-  ["user_upsert"],
-];
-
-function isMissingRelation(message: string): boolean {
-  return /42P01|PGRST205|schema cache|does not exist|relation .* does not exist/i.test(message);
-}
-
-function nextBackoffMs(attempts: number): number {
-  const steps = [1000, 2000, 4000, 8000, 16000, 30000, 60000];
-  return steps[Math.min(Math.max(attempts, 0), steps.length - 1)];
-}
-
-function mergeByKey<T>(remote: T[], pending: T[], keyOf: (item: T) => string): T[] {
-  const map = new Map<string, T>();
-  for (const item of remote) {
-    const key = keyOf(item);
-    if (key) map.set(key, item);
-  }
-  for (const item of pending) {
-    const key = keyOf(item);
-    if (key) map.set(key, item);
-  }
-  return [...map.values()];
-}
-
-function keepCacheIfRemoteEmpty<T>(remote: T[], cached: T[]): T[] {
-  return remote.length === 0 && cached.length > 0 ? cached : remote;
-}
-
-function pickRemoteOrCache<T>(
-  result: { rows: unknown[] | null; missing: boolean },
-  cached: T[],
-  mapRow: (row: unknown) => T | null,
-): T[] {
-  if (result.rows === null || result.missing) return cached;
-  const remote = result.rows.map(mapRow).filter((row): row is T => Boolean(row));
-  return keepCacheIfRemoteEmpty(remote, cached);
-}
-
-function coalesceOutbox(queue: OutboxItem[], incoming: OutboxItem): OutboxItem[] {
-  const group = COALESCE_GROUPS.find((types) => types.includes(incoming.type));
-  const next = group
-    ? queue.filter((item) => !(group.includes(item.type) && item.entity_id === incoming.entity_id))
-    : queue.filter((item) => item.op_key !== incoming.op_key);
-  next.push(incoming);
-  return next;
-}
-
-function dueOutboxHead(queue: OutboxItem[], now: number): OutboxItem | null {
-  const head = queue[0];
-  if (!head || head.next_retry_at > now) return null;
-  return head;
-}
+import {
+  coalesceOutbox,
+  dueOutboxHead,
+  isDedupedData,
+  isMissingRelation,
+  isRetryableSyncError,
+  isRpcAcked,
+  mergeByKey,
+  mergeOutboxStores,
+  nextBackoffMs,
+  pickRemoteOrCache,
+  type OutboxItem,
+} from "./sync-logic.ts";
 
 function op(partial: Partial<OutboxItem> & Pick<OutboxItem, "op_key" | "type" | "entity_id">): OutboxItem {
   return {
@@ -140,4 +75,35 @@ test("backoff stays in whole milliseconds", () => {
   for (const value of [0, 1, 2, 3, 4, 5, 6, 20]) {
     assert.equal(Number.isInteger(nextBackoffMs(value)), true);
   }
+});
+
+test("hydration merges localStorage and IndexedDB outbox without dropping keys", () => {
+  const local = [op({ op_key: "sale-1", type: "sale", entity_id: "sale-1", created_at: "2027-01-02T08:00:00.000Z" })];
+  const idb = [
+    op({ op_key: "sale-1", type: "sale", entity_id: "sale-1", attempts: 2, created_at: "2027-01-02T08:00:00.000Z" }),
+    op({ op_key: "sale-2", type: "sale", entity_id: "sale-2", created_at: "2027-01-02T08:01:00.000Z" }),
+  ];
+  const merged = mergeOutboxStores(local, idb);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0]?.op_key, "sale-1");
+  assert.equal(merged[0]?.attempts, 2);
+  assert.equal(merged[1]?.op_key, "sale-2");
+});
+
+test("empty localStorage outbox does not wipe IndexedDB pending sales", () => {
+  const idb = [op({ op_key: "kept", type: "sale", entity_id: "kept" })];
+  const merged = mergeOutboxStores([], idb);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0]?.op_key, "kept");
+});
+
+test("rpc ack treats duplicate and deduped payloads as synced", () => {
+  assert.equal(isDedupedData({ deduped: true }), true);
+  assert.equal(isRpcAcked({ ok: true, data: null, error: null }), true);
+  assert.equal(isRpcAcked({ ok: false, data: { deduped: true }, error: "duplicate" }), true);
+  assert.equal(isRpcAcked({ ok: false, data: null, error: "23505 duplicate key" }), true);
+  assert.equal(isRpcAcked({ ok: false, data: null, error: "validation" }), false);
+  assert.equal(isRetryableSyncError("offline"), true);
+  assert.equal(isRetryableSyncError("timeout"), true);
+  assert.equal(isRetryableSyncError("validation"), false);
 });
