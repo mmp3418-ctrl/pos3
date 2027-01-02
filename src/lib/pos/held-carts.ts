@@ -2,6 +2,7 @@ import { idbGet, idbSet, IDB_KEYS } from "@/lib/cache/idb";
 import { instanceScoped } from "@/lib/instance";
 import { readOfflineHeldCarts } from "@/lib/offline-db";
 import type { CartItem, HeldCart } from "@/lib/pos/types";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 import type { PaymentMethod } from "@/types/database";
 
 const STORAGE_KEY = instanceScoped("manzuma.pos.held-carts.v1");
@@ -76,7 +77,7 @@ export function loadHeldCarts(): HeldCart[] {
 }
 
 export function saveHeldCarts(carts: HeldCart[]): boolean {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || !canUsePosLocalCache()) {
     return false;
   }
 

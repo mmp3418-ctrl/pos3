@@ -28,9 +28,9 @@ test("queued sales become deterministic outbox rows", () => {
     refs: [],
     effects: [],
   } as SyncItem;
-  assert.deepEqual(toOutboxRecord(item, "pos3_prod"), {
+  assert.deepEqual(toOutboxRecord(item, "shop_aaaaaaaaaaaaaaaaaaaa"), {
     id: "sale-1",
-    instance_id: "pos3_prod",
+    instance_id: "shop_aaaaaaaaaaaaaaaaaaaa",
     entity: "sales",
     op: "sale_complete",
     payload: { id: "sale-1", shift_id: "s1" },

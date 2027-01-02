@@ -8,6 +8,7 @@ import {
 import { clearSessionCache } from "@/lib/cache/session-cache";
 import { instanceScoped } from "@/lib/instance";
 import { clearCachedShells, kvGet, kvGetStrict, kvSet } from "@/lib/offline-db";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 
 const STORAGE_KEY = instanceScoped("manzuma.pos-session.v1");
 const IDB_KEY = "auth.session";
@@ -30,6 +31,9 @@ function writeCookie(value: string, maxAge: number): void {
 
 function writeTabSession(session: PosSession): void {
   held = session;
+  if (!canUsePosLocalCache()) {
+    return;
+  }
   const raw = JSON.stringify(session);
   try {
     window.sessionStorage.setItem(STORAGE_KEY, raw);

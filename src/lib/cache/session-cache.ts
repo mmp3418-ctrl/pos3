@@ -1,6 +1,7 @@
 import { idbSet, IDB_KEYS } from "@/lib/cache/idb";
 import { instanceCookie, instanceScoped, clearInstanceStorage } from "@/lib/instance";
 import { persistOfflineStoreSettings } from "@/lib/offline-db";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 
 const SHELL_KEY = instanceScoped("manzuma.shell.v1");
 const SHELL_COOKIE = instanceCookie("manzuma_shell");
@@ -11,6 +12,7 @@ let cacheFrozen = false;
 
 function canUseSessionStorage(): boolean {
   return (
+    canUsePosLocalCache() &&
     !cacheFrozen &&
     typeof window !== "undefined" &&
     typeof window.sessionStorage !== "undefined"

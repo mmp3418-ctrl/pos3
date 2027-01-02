@@ -1,5 +1,6 @@
 import { instanceCookie, instanceScoped } from "@/lib/instance";
 import { kvGet, kvSet } from "@/lib/offline-db";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 
 export const SETUP_PATH = "/setup";
 export const SETUP_COOKIE = instanceCookie("manzuma_setup");
@@ -34,6 +35,9 @@ export function loadLocalSetupFlag(): boolean | null {
 }
 
 export function markLocalSetupFlag(completed: boolean): void {
+  if (!canUsePosLocalCache()) {
+    return;
+  }
   const value = completed ? "1" : "0";
   document.cookie = `${SETUP_COOKIE}=${value}; Path=/; Max-Age=31536000; SameSite=Lax`;
   try {

@@ -2,6 +2,7 @@ import { idbGet, idbSet } from "@/lib/cache/idb";
 import { instanceScoped } from "@/lib/instance";
 import { OFFLINE_STORES, beginTx, canUseIdb } from "@/lib/offline-db";
 import { putExtraOutbox } from "@/lib/offline/outbox-extra";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 
 /** References only: price and stock always come from the live catalog. */
 export type PinnedRef = {
@@ -85,7 +86,7 @@ export function loadPinnedState(): PinnedState {
 }
 
 function persist(state: PinnedState): boolean {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || !canUsePosLocalCache()) {
     return false;
   }
   const next = parsePinnedState(state);

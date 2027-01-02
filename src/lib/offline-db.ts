@@ -1,6 +1,7 @@
 import { instanceKey, instanceScoped } from "@/lib/instance";
 import { clearReplicas } from "@/lib/offline/durable/replicas";
 import { MIRRORED_TABLES } from "@/lib/offline/tables";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 
 /** Primary local database for this instance. Older copies used `<key>:manzuma-offline`. */
 export const POS_DB_NAME = `${instanceKey}_pos_db`;
@@ -43,6 +44,9 @@ export type OfflineSaleQueueRecord = {
 };
 
 export function canUseIdb(): boolean {
+  if (isSchemaDetached()) {
+    return false;
+  }
   try {
     return typeof window !== "undefined" && typeof window.indexedDB !== "undefined" && window.indexedDB !== null;
   } catch (error) {

@@ -51,6 +51,7 @@ import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { forgetSettingsRow } from "@/lib/offline/reader";
 import { deadline } from "@/lib/offline/remote";
 import { createClient, createSyncClient } from "@/lib/supabase/client";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 import { domainsOverlap, emitSyncEvent, subscribeLateRefresh, subscribeSync } from "@/lib/sync/bus";
 import { tableToDomains, type SyncDomain } from "@/lib/sync/domains";
 import { pullModules } from "@/lib/sync/hydrate";
@@ -67,17 +68,8 @@ type AppSyncContextValue = {
 
 const AppSyncContext = createContext<AppSyncContextValue | null>(null);
 
-// One unpublished table fails its whole channel, so optional tables get their own.
-const REALTIME_GROUPS: ReadonlyArray<readonly string[]> = [
-  ["store_settings", "products", "sales"],
-  ["categories", "customers", "shifts", "expenses"],
-  ["suppliers", "purchases", "payments"],
-  ["profiles"],
-  ["sale_items"],
-  ["sale_refunds", "sale_refund_items"],
-  ["stock_movements"],
-  ["pos_users"],
-];
+// Detached POS 3 does not subscribe to Realtime tables.
+const REALTIME_GROUPS: ReadonlyArray<readonly string[]> = [];
 const RESYNC_GAP_MS = 1500;
 const MODULE_PULL_DELAY_MS = 1500;
 const USERS_POLL_MS = 60_000;
@@ -282,7 +274,7 @@ export function AppSyncProvider({
   }, [loadSavedShell, scheduleShellRefresh]);
 
   useEffect(() => {
-    if (!profile.id) {
+    if (!profile.id || isSchemaDetached()) {
       return;
     }
     const supabase = createClient();

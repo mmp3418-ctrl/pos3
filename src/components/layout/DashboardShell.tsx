@@ -6,7 +6,7 @@ import { RotateCw } from "lucide-react";
 import { DashboardChrome } from "@/components/layout/dashboard-chrome";
 import { Icon } from "@/components/ui/Icon";
 import { restoreStoredSession } from "@/lib/auth/pos-session";
-import { DEFAULT_CASHIER_PERMISSIONS } from "@/lib/auth/pos-user";
+import { ADMIN_PERMISSIONS } from "@/lib/auth/pos-user";
 import type { DashboardSession } from "@/lib/auth/session";
 import {
   readShellCache,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/data/settings";
 import { readLiveShift, type LiveShift } from "@/lib/data/shifts";
 import { createClient } from "@/lib/supabase/client";
+import { DETACHED_PROFILE, isSchemaDetached } from "@/lib/supabase/disconnected";
 import { withinTime } from "@/lib/supabase/network";
 import { AppSyncProvider } from "@/providers/AppSyncProvider";
 import { HardwareProvider } from "@/providers/HardwareProvider";
@@ -37,15 +38,16 @@ type ShellState = {
 const FALLBACK_SHELL: ShellState = {
   storeSettings: {
     ...DEFAULT_STORE_SETTINGS,
-    store_name: "",
+    store_name: "منظومة المتجر",
+    uninitialized: true,
   },
   profile: {
-    id: "",
-    full_name: null,
-    username: "",
-    role: "cashier",
+    id: DETACHED_PROFILE.id,
+    full_name: DETACHED_PROFILE.full_name,
+    username: DETACHED_PROFILE.username,
+    role: DETACHED_PROFILE.role,
     is_active: true,
-    permissions: DEFAULT_CASHIER_PERMISSIONS,
+    permissions: ADMIN_PERMISSIONS,
   },
   activeShift: null,
 };
@@ -129,6 +131,10 @@ export function DashboardShell({
         return;
       }
       if (!stored) {
+        if (isSchemaDetached()) {
+          setLive(FALLBACK_SHELL);
+          return;
+        }
         window.location.replace("/login");
         return;
       }

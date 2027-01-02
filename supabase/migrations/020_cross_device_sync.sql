@@ -25,24 +25,7 @@ BEGIN
 END
 $$;
 
-DO $$
-DECLARE
-  v_table text;
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
-    FOREACH v_table IN ARRAY ARRAY['store_settings', 'products', 'sales', 'sale_items', 'stock_movements']
-    LOOP
-      IF to_regclass('public.' || v_table) IS NOT NULL THEN
-        BEGIN
-          EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_table);
-        EXCEPTION
-          WHEN duplicate_object THEN NULL;
-        END;
-      END IF;
-    END LOOP;
-  END IF;
-END
-$$;
+-- POS 3 does not bind tables to a Realtime publication.
 
 NOTIFY pgrst, 'reload schema';
 

@@ -7,6 +7,7 @@ import { fetchSettingsRow } from "@/lib/settings/canonical-row";
 import { callPosRpc } from "@/lib/supabasePosClient";
 import { parseHasUsers, resolveStoreConfigured, type RemoteSetupState } from "@/lib/setup/access";
 import { parseSetupFlag } from "@/lib/setup/state";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 
 type RpcError = { code?: string; message?: string };
 
@@ -71,6 +72,9 @@ async function readSetupCompleted(db: AppDb, timeoutMs: number): Promise<boolean
 }
 
 export async function readRemoteSetupState(db: AppDb, timeoutMs = 5000): Promise<RemoteSetupState> {
+  if (isSchemaDetached()) {
+    return { hasUsers: true, setupCompleted: true };
+  }
   const settle = (reading: Promise<boolean | null>) =>
     reading.catch((cause: unknown) => {
       console.warn("setup status unavailable", cause instanceof Error ? cause.name : "unknown");

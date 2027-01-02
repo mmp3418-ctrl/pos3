@@ -1,8 +1,10 @@
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
+
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /** Flushes the local outbox in the background without blocking the calling mutation. */
 export function kickOutboxFlush(): void {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || isSchemaDetached()) {
     return;
   }
   if (timer) {

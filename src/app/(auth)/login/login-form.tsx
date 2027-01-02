@@ -14,6 +14,7 @@ import { enabledRoutesOf } from "@/lib/settings/enabled-routes";
 import { checkStoreConfigured } from "@/lib/setup/guard";
 import { SETUP_PATH } from "@/lib/setup/state";
 import { createClient } from "@/lib/supabase/client";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 import { hydrateWithin } from "@/lib/sync/hydrate";
 
 async function enterApp(user: PosUser) {
@@ -45,6 +46,9 @@ export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
       }
       if (stored?.user.is_active && !isOnline()) {
         await enterSaved(stored.user);
+        return;
+      }
+      if (isSchemaDetached()) {
         return;
       }
       const { configured, remote } = await checkStoreConfigured();
@@ -83,6 +87,11 @@ export function LoginForm({ isConfigured }: { isConfigured: boolean }) {
     }
 
     setError(null);
+
+    if (isSchemaDetached()) {
+      setError("طبقة البيانات مفصولة عن القاعدة. الواجهة تعمل بهيكل فارغ حتى يُربط مخطط جديد.");
+      return;
+    }
 
     if (!isConfigured) {
       setError("الاتصال بقاعدة البيانات غير مُعدّ بعد. تواصل مع مسؤول النظام.");

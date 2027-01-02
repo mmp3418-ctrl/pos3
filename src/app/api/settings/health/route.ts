@@ -9,6 +9,7 @@ import {
 import { getAuthenticatedProfile } from "@/lib/auth/session";
 import { getSupabasePublicConfig } from "@/lib/env";
 import { fetchSettingsRow } from "@/lib/settings/canonical-row";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 import { createClient } from "@/lib/supabase/server";
 import { callPosRpc } from "@/lib/supabasePosClient";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -35,7 +36,7 @@ export async function GET() {
   let loginRpc: string | null = null;
   let loginDiagnostic: string | null = null;
 
-  if (publicConfig) {
+  if (publicConfig && !isSchemaDetached()) {
     try {
       const supabase = await createClient();
       const started = Date.now();

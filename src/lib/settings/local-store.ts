@@ -1,4 +1,5 @@
 import { instanceKey, instanceScoped } from "@/lib/instance";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 import { kvGet, kvSet, offlineWritesFrozen } from "@/lib/offline-db";
 import { newId } from "@/lib/offline/durable/id";
 import { makeEnvelope, newest, nextRev, readLocalReplica, readReplicas, writeReplicas } from "@/lib/offline/durable/replicas";
@@ -141,6 +142,10 @@ export function readLocalSettings(): LocalSettingsRecord | null {
 function writeWebStorage(record: LocalSettingsRecord): boolean {
   memory = record;
   memoryRaw = JSON.stringify(record);
+  if (!canUsePosLocalCache()) {
+    window.dispatchEvent(new Event(LOCAL_SETTINGS_EVENT));
+    return false;
+  }
   let stored = false;
   try {
     window.localStorage.setItem(STORAGE_KEY, memoryRaw);

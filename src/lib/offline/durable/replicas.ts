@@ -1,4 +1,5 @@
 import { instanceKey, instanceScoped } from "@/lib/instance";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 
 export type ReplicaSection = "queue" | "settings" | "legacy";
 export type ReplicaName = "local" | "idb" | "opfs" | "cache";
@@ -238,7 +239,7 @@ const opfsReplica: Replica = {
 };
 
 function replicas(): Replica[] {
-  if (typeof window === "undefined") {
+  if (typeof window === "undefined" || isSchemaDetached()) {
     return [];
   }
   const list = [localReplica];

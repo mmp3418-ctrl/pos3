@@ -365,32 +365,4 @@ GRANT EXECUTE ON FUNCTION public.record_supplier_payment(uuid, numeric, public.p
 REVOKE ALL ON FUNCTION public.close_shift(uuid, numeric, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.close_shift(uuid, numeric, text) TO authenticated;
 
-DO $$
-DECLARE
-  v_table text;
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
-    FOREACH v_table IN ARRAY ARRAY[
-      'store_settings',
-      'profiles',
-      'products',
-      'categories',
-      'sales',
-      'customers',
-      'suppliers',
-      'purchases',
-      'shifts',
-      'expenses',
-      'payments'
-    ]
-    LOOP
-      BEGIN
-        EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_table);
-      EXCEPTION
-        WHEN duplicate_object THEN
-          NULL;
-      END;
-    END LOOP;
-  END IF;
-END
-$$;
+-- POS 3 does not bind tables to a Realtime publication.

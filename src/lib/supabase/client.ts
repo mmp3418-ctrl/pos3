@@ -4,6 +4,7 @@ import { readPosSession } from "@/lib/auth/pos-session";
 import { POS_SESSION_HEADER } from "@/lib/auth/pos-user";
 import { requireSupabasePublicConfig } from "@/lib/env";
 import { instanceScoped } from "@/lib/instance";
+import { createDisconnectedClient, isSchemaDetached } from "@/lib/supabase/disconnected";
 import { createGuardedFetch, requestUrl } from "@/lib/supabase/network";
 import type { Database } from "@/types/database";
 
@@ -22,6 +23,9 @@ function fetchWithSession(input: RequestInfo | URL, init?: RequestInit): Promise
 
 /** Untyped client for sync work, which handles its own retries and both schema layouts. */
 export function createSyncClient(): SupabaseClient {
+  if (isSchemaDetached()) {
+    return createDisconnectedClient();
+  }
   if (!syncClient) {
     const { url, anonKey } = requireSupabasePublicConfig();
     syncClient = createSupabaseClient(url, anonKey, {
@@ -34,6 +38,9 @@ export function createSyncClient(): SupabaseClient {
 }
 
 export function createClient(): SupabaseClient<Database> {
+  if (isSchemaDetached()) {
+    return createDisconnectedClient();
+  }
   if (!client) {
     const { url, anonKey } = requireSupabasePublicConfig();
     client = createSupabaseClient<Database>(url, anonKey, {

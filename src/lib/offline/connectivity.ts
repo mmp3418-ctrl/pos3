@@ -71,6 +71,11 @@ async function probe(): Promise<boolean> {
     return settle(false);
   }
 
+  const { isSchemaDetached } = await import("@/lib/supabase/disconnected");
+  if (isSchemaDetached()) {
+    return settle(false);
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PING_TIMEOUT_MS);
 

@@ -1,3 +1,5 @@
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
+
 export const PERSISTENCE_EVENT = "manzuma.storage-persistence.changed";
 export const PERSISTED_LABEL = "محمي ضد الحذف التلقائي";
 export const TEMPORARY_LABEL = "تخزين مؤقت حسب المتصفح";
@@ -96,6 +98,15 @@ function publish(result: { supported: boolean; persisted: boolean }): Persistenc
  * some browsers wait for the user to answer a prompt.
  */
 export function requestPersistentStorage(manual = false): Promise<PersistenceState> {
+  if (typeof window === "undefined" || isSchemaDetached()) {
+    return Promise.resolve({
+      supported: false,
+      persisted: false,
+      status: "unsupported",
+      platform: "other",
+      installed: false,
+    });
+  }
   // Firefox prompts on every request, so automatic ones ask once per visit.
   const prompts = /Firefox\//i.test(navigator.userAgent ?? "");
   const ask = manual || !prompts || !asked;

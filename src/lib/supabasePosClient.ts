@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { appendDiagnosticLog } from "@/lib/offline/diagnostic-log";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 
 export const POS_RPC = {
   login: ["authenticate_pos_user", "verify_pos_login", "pos_login"] as const,
@@ -155,6 +156,14 @@ export async function callPosRpc(
   signal?: AbortSignal,
 ): Promise<PosRpcResult> {
   const endpoint = `/rest/v1/rpc/${name}`;
+  if (isSchemaDetached()) {
+    return {
+      data: null,
+      error: { code: "P0001", message: "طبقة البيانات مفصولة عن القاعدة." },
+      status: 400,
+      endpoint,
+    };
+  }
   const safeParams = params ? sanitizePosPayload(params) : undefined;
   try {
     const request = safeParams ? client.rpc(name, safeParams) : client.rpc(name);
@@ -208,6 +217,9 @@ export async function observePosTable<T extends { data: unknown; error: PosRpcEr
   params?: unknown,
 ): Promise<T & { endpoint: string }> {
   const endpoint = tableEndpoint(table);
+  if (isSchemaDetached()) {
+    return { data: [], error: null, status: 200, endpoint } as T & { endpoint: string };
+  }
   try {
     const result = await request;
     if (result.error) {

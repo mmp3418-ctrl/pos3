@@ -6,6 +6,7 @@ import { kickOutboxFlush } from "@/lib/offline/kick-flush";
 import { requestPersistentStorage } from "@/lib/offline/durable/persistence";
 import { makeEnvelope, newest, nextRev, readLocalReplica, readReplicas, writeReplicas } from "@/lib/offline/durable/replicas";
 import type { CartItem, CompletedReceipt, InvoiceIdentitySnapshot } from "@/lib/pos/types";
+import { canUsePosLocalCache } from "@/lib/supabase/disconnected";
 import type { CompleteSaleInstantArgs, PaymentMethod } from "@/types/database";
 
 const STORAGE_KEY = instanceScoped("manzuma.pos.offline-sales.v1");
@@ -105,7 +106,7 @@ export function loadOfflineSales(): QueuedOfflineSale[] {
 }
 
 async function persist(sales: QueuedOfflineSale[]): Promise<boolean> {
-  if (typeof window === "undefined" || offlineWritesFrozen()) {
+  if (typeof window === "undefined" || offlineWritesFrozen() || !canUsePosLocalCache()) {
     return false;
   }
   let web = true;

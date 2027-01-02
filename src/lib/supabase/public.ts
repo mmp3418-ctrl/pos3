@@ -1,10 +1,14 @@
 import { createClient } from "@supabase/supabase-js";
 
 import { requireSupabasePublicConfig } from "@/lib/env";
+import { createDisconnectedClient, isSchemaDetached } from "@/lib/supabase/disconnected";
 import { createGuardedFetch } from "@/lib/supabase/network";
 import type { Database } from "@/types/database";
 
 export function createPublicClient() {
+  if (isSchemaDetached()) {
+    return createDisconnectedClient();
+  }
   const { url, anonKey } = requireSupabasePublicConfig();
 
   return createClient<Database>(url, anonKey, {

@@ -6,6 +6,7 @@ import { getSupabasePublicConfig } from "@/lib/env";
 import { resolveStoreConfigured } from "@/lib/setup/access";
 import { readRemoteSetupState } from "@/lib/setup/remote";
 import { SETUP_COOKIE, SETUP_PATH, parseSetupFlag } from "@/lib/setup/state";
+import { isSchemaDetached } from "@/lib/supabase/disconnected";
 import { createGuardedFetch } from "@/lib/supabase/network";
 import type { Database } from "@/types/database";
 
@@ -55,6 +56,13 @@ function redirectTo(request: NextRequest, pathname: string): NextResponse {
 export async function updateSession(request: NextRequest) {
   const config = getSupabasePublicConfig();
   const pathname = request.nextUrl.pathname;
+
+  if (isSchemaDetached()) {
+    if (pathname === SETUP_PATH) {
+      return redirectTo(request, LOGIN_PATH);
+    }
+    return NextResponse.next();
+  }
 
   if (!config) {
     return isPublicPath(pathname) ? NextResponse.next() : redirectTo(request, LOGIN_PATH);

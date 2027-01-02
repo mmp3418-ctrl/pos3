@@ -111,7 +111,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=
 NEXT_PUBLIC_INSTANCE_ID=
 ```
 
-`NEXT_PUBLIC_INSTANCE_ID` اختياري ويميز تخزين المتصفح لهذه النسخة. قيمة هذه النسخة الإنتاجية هي `pos3_prod` وتُضبط في `.env.local` أو إعدادات الاستضافة، بلا قيمة مضمّنة في الكود. تُثبَّت قيم `NEXT_PUBLIC_*` وقت البناء، فأعد تنفيذ `npm run build` بعد تغييرها.
+`NEXT_PUBLIC_INSTANCE_ID` اختياري ويميز تخزين المتصفح لهذه النسخة عند إعادة ربط المخطط. تُثبَّت قيم `NEXT_PUBLIC_*` وقت البناء، فأعد تنفيذ `npm run build` بعد تغييرها. هذه النسخة تعمل حاليًا بهيكل واجهة مفصول عن الجداول والدوال والقنوات.
 
 يقبل مفتاح الاتصال `NEXT_PUBLIC_SUPABASE_ANON_KEY` أو `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`، بما في ذلك مفاتيح البادئة العامة ومفاتيح `anon` القديمة. تُقرأ القيم في `next.config.ts` وقت البناء وتصل إلى المتصفح. يتوقف البناء إذا وُضع مفتاح `sb_secret_` أو `service_role` في أحدها.
 
