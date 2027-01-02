@@ -275,7 +275,13 @@ export function settingsPayload(settings: CafeSettings, base: unknown): Record<s
 }
 
 export function readSettings(): CafeSettings {
-  return mapSettings(readJson(SETTINGS_KEY, DEFAULT_SETTINGS));
+  // A new device has no printer list yet. Leaving it out gives the default printer; an empty list would turn printing off.
+  return mapSettings(readJson<unknown>(SETTINGS_KEY, { ...DEFAULT_SETTINGS, printers: undefined }));
+}
+
+/** False on a device that never read the shop settings, where saving would replace them with defaults. */
+export function hasServerSettings(): boolean {
+  return Boolean(readJson<unknown>(SETTINGS_BASE_KEY, null));
 }
 
 export function writeSettings(settings: CafeSettings, broadcast = true): CafeSettings {

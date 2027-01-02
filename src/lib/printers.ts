@@ -73,8 +73,8 @@ export const TRANSPORT_LABELS: Record<PrinterTransport, string> = {
   usb: "USB",
   bluetooth: "بلوتوث",
   network: "شبكة",
-  virtual: "طابعة برمجية",
-  unknown: "اتصال غير معروف",
+  virtual: "ويندوز",
+  unknown: "ويندوز",
 };
 
 function asRecord(value: unknown): Record<string, unknown> {

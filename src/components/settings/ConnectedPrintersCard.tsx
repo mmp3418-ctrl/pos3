@@ -13,17 +13,17 @@ import {
   Usb,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 
 import { Field, fieldClass, primaryButton, secondaryButton, Switch } from "@/components/ui/controls";
 import { Icon } from "@/components/ui/Icon";
 import {
+  discoverPrinters,
+  readPrinterScan,
   registerPrinterName,
   saveConnectedPrinters,
-  scanAndAutoBind,
-  scanConnectedPrinters,
   selectConnectedPrinter,
-  type PrinterScan,
+  subscribePrinterScan,
   type SaveResult,
 } from "@/lib/installed-printers";
 import {
@@ -78,8 +78,8 @@ export function ConnectedPrintersCard({
   const active = activeReceiptPrinter(settings.printers, settings.active_printer_id);
   const bridgeUrl = active?.bridge_url ?? DEFAULT_PRINT_BRIDGE_URL;
   const selected = selectedOsPrinter(settings.printers, settings.active_printer_id)?.name ?? "";
-  const [scan, setScan] = useState<PrinterScan | null>(null);
-  const [busy, setBusy] = useState(true);
+  const scan = useSyncExternalStore(subscribePrinterScan, readPrinterScan, () => null);
+  const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState("");
 
   function notify(result: SaveResult, success: string) {
@@ -87,16 +87,11 @@ export function ConnectedPrintersCard({
   }
   const report = useEffectEvent(notify);
 
-  // Opening the tab reads the list. It selects nothing unless the automatic Xprinter 80 rule allows it.
+  // The list from app start shows at once while this refreshes it in the background.
   useEffect(() => {
     let cancelled = false;
-    void scanAndAutoBind().then(({ scan: result, bound }) => {
-      if (cancelled) {
-        return;
-      }
-      setScan(result);
-      setBusy(false);
-      if (bound) {
+    void discoverPrinters().then(({ bound }) => {
+      if (bound && !cancelled) {
         report(bound, `تم التعرف على Xprinter 80: ${bound.name}`);
       }
     });
@@ -115,8 +110,7 @@ export function ConnectedPrintersCard({
   }
 
   async function refresh() {
-    const result = await scanConnectedPrinters();
-    setScan(result);
+    const { scan: result } = await discoverPrinters();
     if (result.status === "listed") {
       notify(await saveConnectedPrinters(result.printers), `تم تحديث القائمة. عدد الطابعات: ${result.printers.length}`);
     }
@@ -142,7 +136,7 @@ export function ConnectedPrintersCard({
         <h2 className="text-base font-semibold">الطابعات المتصلة بالكمبيوتر</h2>
         <button type="button" disabled={locked} onClick={() => void run(refresh)} className={secondaryButton}>
           <Icon icon={RefreshCw} />
-          {busy ? "جارٍ التحديث..." : "تحديث الطابعات المتصلة"}
+          {busy || !scan ? "جارٍ التحديث..." : "تحديث الطابعات المتصلة"}
         </button>
       </header>
       <div className="grid gap-4 px-4 py-4 sm:px-5">

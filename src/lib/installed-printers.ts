@@ -12,8 +12,9 @@ import {
   type ConnectedPrinter,
   type PrinterProfile,
 } from "@/lib/printers";
+import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc } from "@/lib/rpc";
-import { fetchSettings, readSettings, saveSettings, type CafeSettings } from "@/lib/settings";
+import { fetchSettings, hasServerSettings, readSettings, saveSettings, type CafeSettings } from "@/lib/settings";
 import { deviceId, pendingOf } from "@/lib/syncEngine";
 
 /** `unsupported`: an agent answered, but without a readable printer list. */
@@ -26,7 +27,7 @@ export type SaveResult = { synced: boolean; error: string | null };
 type OsPrinter = Pick<ConnectedPrinter, "name" | "transport">;
 
 /** Asks the agent on this machine for its printers. Browsers cannot read USB or Bluetooth printers directly. */
-export async function scanConnectedPrinters(timeoutMs = 2500): Promise<PrinterScan> {
+async function scanConnectedPrinters(timeoutMs = 2500): Promise<PrinterScan> {
   const settings = readSettings();
   const active = activeReceiptPrinter(settings.printers, settings.active_printer_id);
   const controller = new AbortController();
@@ -143,34 +144,84 @@ export function registerPrinterName(printer: OsPrinter, source: "os_agent" | "ma
   });
 }
 
-/** Scans, then links a matching Xprinter 80 only when the active printer was never linked to a Windows printer. */
-export async function scanAndAutoBind(): Promise<{
-  scan: PrinterScan;
-  bound: (SaveResult & { name: string }) | null;
-}> {
-  const scan = await scanConnectedPrinters();
-  const settings = readSettings();
-  const active = activeReceiptPrinter(settings.printers, settings.active_printer_id);
-  if (scan.status !== "listed" || !settings.auto_detect_installed_printer || !active || !canAutoBind(active)) {
-    return { scan, bound: null };
-  }
-  const name = matchXprinter80(scan.printers.map((printer) => printer.name));
-  const match = scan.printers.find((printer) => printer.name === name);
-  return match
-    ? { scan, bound: { name: match.name, ...(await registerPrinterName(match, "os_agent")) } }
-    : { scan, bound: null };
+export type Discovery = { scan: PrinterScan; bound: (SaveResult & { name: string }) | null };
+
+const SCAN_CHANGED_EVENT = "cafe7070-printers-scanned";
+const RESCAN_AFTER_MS = 5000;
+let lastScan: PrinterScan | null = null;
+let lastScanAt = 0;
+let running: Promise<Discovery> | null = null;
+
+/** Latest scan on this device, or null before the first one ends. */
+export function readPrinterScan(): PrinterScan | null {
+  return lastScan;
 }
 
-/** Runs when the cashier opens. Returns the name only when it was linked just now. */
-export async function autoDetectInstalledPrinter(): Promise<string | null> {
+export function subscribePrinterScan(onChange: () => void): () => void {
+  return subscribeEvent(SCAN_CHANGED_EVENT, onChange);
+}
+
+/** One scan at a time for the whole app. The list is published before anything is saved. */
+export function discoverPrinters(): Promise<Discovery> {
+  running ??= runDiscovery().finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function runDiscovery(): Promise<Discovery> {
+  const scan = await scanConnectedPrinters();
+  lastScan = scan;
+  lastScanAt = Date.now();
+  emitEvent(SCAN_CHANGED_EVENT);
+  return { scan, bound: scan.status === "listed" ? await bindXprinter80(scan.printers) : null };
+}
+
+function mayAutoBind(settings: CafeSettings): boolean {
+  const active = activeReceiptPrinter(settings.printers, settings.active_printer_id);
+  return settings.auto_detect_installed_printer && active !== null && canAutoBind(active);
+}
+
+/** Links a matching Xprinter 80 only when the active printer was never linked to a Windows printer. */
+async function bindXprinter80(printers: ConnectedPrinter[]): Promise<Discovery["bound"]> {
+  const name = matchXprinter80(printers.map((printer) => printer.name));
+  const match = printers.find((printer) => printer.name === name);
+  if (!match || !mayAutoBind(readSettings())) {
+    return null;
+  }
+  // The cached settings can be old, so the server copy is checked before anything is changed.
+  const settings = await fetchSettings();
+  if (!hasServerSettings() || !mayAutoBind(settings)) {
+    return null;
+  }
+  return { name: match.name, ...(await registerPrinterName(match, "os_agent")) };
+}
+
+/** Scans when the app opens, then again when the window or the connection comes back. A missing agent stays silent. */
+export function startPrinterDiscovery(onBound: (name: string) => void): () => void {
   // Phones cannot run the agent, so they skip the request.
   if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) {
-    return null;
+    return () => undefined;
   }
-  const settings = await fetchSettings();
-  const active = activeReceiptPrinter(settings.printers, settings.active_printer_id);
-  if (!settings.auto_detect_installed_printer || !active || !canAutoBind(active)) {
-    return null;
-  }
-  return (await scanAndAutoBind()).bound?.name ?? null;
+  let stopped = false;
+  const discover = () => {
+    void discoverPrinters().then(({ bound }) => {
+      if (bound && !stopped) {
+        onBound(bound.name);
+      }
+    });
+  };
+  const rescan = () => {
+    if (Date.now() - lastScanAt > RESCAN_AFTER_MS) {
+      discover();
+    }
+  };
+  discover();
+  window.addEventListener("focus", rescan);
+  window.addEventListener("online", rescan);
+  return () => {
+    stopped = true;
+    window.removeEventListener("focus", rescan);
+    window.removeEventListener("online", rescan);
+  };
 }

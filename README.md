@@ -19,7 +19,8 @@ npm run dev
 
 - `browser_iframe` تطبع من المتصفح مباشرة. يظهر مربع الطباعة إلا في Chrome بوضع `--kiosk-printing`.
 - `os_agent` تطبع عبر تعريف الطابعة المثبت في ويندوز. الاسم في `detected_os_name`، ويُختار من قائمة `GET /printers` (مهلة 2.5 ثانية) أو يُكتب يدوياً. الاختيار من القائمة يُحفظ عبر `cafe_set_connected_printers`، والاسم اليدوي أو المكتشف تلقائياً عبر `cafe_register_detected_printer`. إذا لم يتأكد الحفظ يُستخدم `cafe_save_settings` و`outbox`.
-- الاكتشاف التلقائي عند فتح الكاشير يتبع `hardware_settings.auto_detect_installed_printer`، ولا يستبدل اسماً محفوظاً ولا طابعة شبكة أو بلوتوث أو متصفح. يتجاهل موديلات Xprinter الأخرى مثل `XP-246B`.
+- يبدأ فحص الطابعات عند فتح التطبيق دون تعطيله، ويتكرر عند العودة إلى النافذة أو عودة الاتصال. الفحص وحده لا يكتب في الخادم. لا يعمل تلقائياً على الهواتف.
+- اختيار Xprinter 80 تلقائياً يتبع `hardware_settings.auto_detect_installed_printer`، ولا يستبدل اسماً محفوظاً ولا طابعة شبكة أو بلوتوث أو متصفح. يتجاهل موديلات Xprinter الأخرى مثل `XP-246B`.
 - `usb` و`bluetooth` و`network` و`bridge_silent` تمر عبر وكيل طباعة محلي على جهاز الكاشير. الوكيل المرفق في `print-agent` ينفّذ مهام `os_agent` فقط، والأنواع الأخرى تحتاج وكيلاً آخر.
 - الوكيل يوفّر `GET /health` و`POST /print` مع CORS. المهمة JSON فيها `type` (`escpos` أو `label`) و`raw_base64` و`text` و`copies` و`paper_width` و`open_drawer` و`printer`، ومعها `printer_host` و`printer_port` لطابعات الشبكة. الوكيل هو من يكرر المهمة حسب `copies`.
 - مهمة `os_agent` مختلفة: `{ printerName, paperMm, autoCut, openDrawer, copies, receipt: { text, sale } }`. `GET /printers` يعيد مصفوفة `{ name, transport, port, isDefault, status }` مباشرة أو داخل `printers`. قيم `transport`: `usb` و`bluetooth` و`network` و`virtual` و`unknown`، وإذا غابت تُستنتج من المنفذ.
