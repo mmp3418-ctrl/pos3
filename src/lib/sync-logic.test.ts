@@ -5,8 +5,10 @@ import {
   coalesceOutbox,
   dueOutboxHead,
   isDedupedData,
+  isMissingFunction,
   isMissingRelation,
   isRetryableSyncError,
+  rpcFailureMessage,
   isRpcAcked,
   mergeByKey,
   mergeOutboxStores,
@@ -40,6 +42,16 @@ test("pending outbox rows win over remote hydration", () => {
 
 test("missing table 42P01 keeps the local cache", () => {
   assert.equal(isMissingRelation("42P01 relation cafe_sales does not exist"), true);
+  assert.equal(
+    isMissingRelation("Could not find the function public.cafe_create_sale(p_cashier) in the schema cache"),
+    false,
+  );
+  assert.equal(
+    isMissingFunction("Could not find the function public.cafe_create_sale(p_cashier) in the schema cache"),
+    true,
+  );
+  assert.equal(rpcFailureMessage({ ok: false, error: "اسم المنتج مطلوب" }), "اسم المنتج مطلوب");
+  assert.equal(rpcFailureMessage({ ok: true }), null);
   const cached = [{ id: "local" }];
   const kept = pickRemoteOrCache({ rows: [], missing: true }, cached, (row) => row as { id: string });
   assert.deepEqual(kept, cached);

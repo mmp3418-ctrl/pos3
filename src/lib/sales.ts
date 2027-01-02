@@ -4,8 +4,9 @@ import type { CartItem, PaymentMethod, SalePayload } from "@/lib/pos/types";
 import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
 import { readList, writeJson } from "@/lib/json-store";
+import { toSaleRpcPayload } from "@/lib/sale-rpc";
 import { mergeByKey, pickRemoteOrCache } from "@/lib/sync-logic";
-import { enqueueOp, pendingOf } from "@/lib/syncEngine";
+import { deviceId, enqueueOp, flushOutbox, pendingOf, readOutbox } from "@/lib/syncEngine";
 
 export const SALES_OUTBOX_KEY = "cafe7070.sales-outbox";
 export const SALES_LEDGER_KEY = "cafe7070.sales";
@@ -57,7 +58,7 @@ export function mapSale(row: unknown): SalePayload | null {
   }
   return {
     idempotency_key: id,
-    cashier: String(data.cashier ?? ""),
+    cashier: String(data.cashier_username ?? data.cashier ?? ""),
     created_at: String(data.created_at ?? new Date().toISOString()),
     items,
     subtotal: fromMinor(toMinor(data.subtotal as string | number | undefined) ?? total),
@@ -126,24 +127,12 @@ export async function sendSale(
   payload: SalePayload,
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
-  return callRpc("cafe_create_sale", [
-    {
-      p_idempotency_key: payload.idempotency_key,
-      p_op_key: meta?.op_key ?? payload.idempotency_key,
-      p_device_id: meta?.device_id ?? "",
-      p_cashier: payload.cashier,
-      p_items: payload.items,
-      p_subtotal: payload.subtotal,
-      p_discount: payload.discount,
-      p_total: payload.total,
-      p_payment_method: payload.payment_method,
-      p_cash_amount: payload.cash_amount,
-      p_card_amount: payload.card_amount,
-      p_bank_transfer_amount: payload.bank_transfer_amount,
-      p_created_at: payload.created_at,
-    },
-    { p_payload: { ...payload, op_key: meta?.op_key, device_id: meta?.device_id } },
-  ]);
+  const device_id = meta?.device_id?.trim() || deviceId();
+  const result = await callRpc("cafe_create_sale", [{ p_payload: toSaleRpcPayload(payload, device_id) }]);
+  if (!result.ok) {
+    console.error("[cafe_create_sale]", result.error, payload.idempotency_key);
+  }
+  return result;
 }
 
 export function enqueueSale(payload: SalePayload): void {
@@ -154,6 +143,19 @@ export function enqueueSale(payload: SalePayload): void {
     op_key: payload.idempotency_key,
     entity_id: payload.idempotency_key,
   });
+}
+
+export async function commitSale(payload: SalePayload): Promise<{ synced: boolean; error: string | null }> {
+  enqueueSale(payload);
+  await flushOutbox();
+  const pending = pendingOf("sale").some((item) => item.op_key === payload.idempotency_key);
+  if (!pending) {
+    return { synced: true, error: null };
+  }
+  const queued = readOutbox().find((item) => item.op_key === payload.idempotency_key);
+  const error = queued?.last_error || "تعذر حفظ الفاتورة في الخادم";
+  console.error("[cafe_create_sale]", error, toSaleRpcPayload(payload, deviceId()));
+  return { synced: false, error };
 }
 
 export async function fetchSales(): Promise<SalePayload[]> {

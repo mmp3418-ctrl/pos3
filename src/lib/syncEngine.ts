@@ -30,6 +30,7 @@ export type SyncStatus = {
 
 const handlers = new Map<SyncOpType, SyncHandler>();
 let flushing = false;
+let flushWaiters: Array<() => void> = [];
 let hydrating = false;
 let started = false;
 let retryTimer: number | null = null;
@@ -173,7 +174,19 @@ function armRetry(): void {
 }
 
 export async function flushOutbox(): Promise<void> {
-  if (flushing || typeof window === "undefined" || !isOnline()) {
+  if (typeof window === "undefined") {
+    return;
+  }
+  if (flushing) {
+    await new Promise<void>((resolve) => {
+      flushWaiters.push(resolve);
+    });
+    if (isOnline() && dueOutboxHead(readOutbox(), Date.now())) {
+      await flushOutbox();
+    }
+    return;
+  }
+  if (!isOnline()) {
     emitStatus();
     armRetry();
     return;
@@ -226,9 +239,14 @@ export async function flushOutbox(): Promise<void> {
     flushing = false;
     emitStatus();
     armRetry();
+    const waiters = flushWaiters;
+    flushWaiters = [];
+    for (const resolve of waiters) {
+      resolve();
+    }
   }
   if (!flushing && isOnline() && dueOutboxHead(readOutbox(), Date.now())) {
-    void flushOutbox();
+    await flushOutbox();
   }
 }
 

@@ -1,5 +1,5 @@
 import { createCafeClient } from "@/lib/supabase";
-import { isDedupedData, isMissingRelation } from "@/lib/sync-logic";
+import { isDedupedData, isMissingFunction, isMissingRelation, rpcFailureMessage } from "@/lib/sync-logic";
 
 export function isDuplicateMessage(message: string): boolean {
   return /duplicate|idempotency|already exists|23505/i.test(message);
@@ -21,17 +21,25 @@ export async function callRpc(
   for (const args of shapes) {
     try {
       const { data, error } = await client.rpc(name, args).abortSignal(AbortSignal.timeout(timeoutMs));
-      if (!error || isDuplicateMessage(error.message) || isDedupedData(data)) {
+      const failure = rpcFailureMessage(data);
+      if ((!error && !failure) || (error && isDuplicateMessage(error.message)) || isDedupedData(data)) {
         return { ok: true, data, error: null };
       }
-      last = error.message || "rpc";
+      last = failure || error?.message || "rpc";
       if (isMissingRelation(last)) {
+        console.error(`[${name}]`, last);
         return { ok: false, data: null, error: last };
       }
-    } catch {
-      return { ok: false, data: null, error: "offline" };
+      if (isMissingFunction(last)) {
+        continue;
+      }
+    } catch (caught) {
+      last = caught instanceof Error ? caught.message : "offline";
+      console.error(`[${name}]`, last);
+      return { ok: false, data: null, error: /abort|timeout|fetch|network|failed/i.test(last) ? "offline" : last };
     }
   }
+  console.error(`[${name}]`, last);
   return { ok: false, data: null, error: last };
 }
 
@@ -48,13 +56,15 @@ export async function fetchTable(
   try {
     const { data, error } = await client.from(table).select("*").abortSignal(AbortSignal.timeout(8000));
     if (error) {
+      console.error(`[${table}]`, error.message);
       return { rows: isMissingRelation(error.message) ? [] : null, missing: isMissingRelation(error.message) };
     }
     if (!Array.isArray(data)) {
       return { rows: null, missing: false };
     }
     return { rows: data, missing: false };
-  } catch {
+  } catch (caught) {
+    console.error(`[${table}]`, caught instanceof Error ? caught.message : "offline");
     return { rows: null, missing: false };
   }
 }

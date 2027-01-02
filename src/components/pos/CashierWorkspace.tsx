@@ -15,7 +15,7 @@ import { addProduct, removeItem, setQty } from "@/lib/pos/cart";
 import { decrementStock } from "@/lib/pos/product-fields";
 import type { CafeProduct, CartItem, PaymentMethod, SalePayload } from "@/lib/pos/types";
 import { printSaleReceipt } from "@/lib/print";
-import { buildSale, enqueueSale } from "@/lib/sales";
+import { buildSale, commitSale } from "@/lib/sales";
 import { readSettings } from "@/lib/settings";
 
 export function CashierWorkspace({ cashier }: { cashier: string }) {
@@ -71,7 +71,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     if (!toast) {
       return;
     }
-    const timer = window.setTimeout(() => setToast(null), 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت المزامنة") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -101,7 +101,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     };
   }, [printSale]);
 
-  function completeSale(
+  async function completeSale(
     method: PaymentMethod,
     amounts: { cash: number; card: number; bank: number },
   ) {
@@ -118,7 +118,6 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
       cardMinor: amounts.card,
       bankMinor: amounts.bank,
     });
-    enqueueSale(payload);
     const next = decrementStock(readCachedProducts(), items);
     writeCachedProducts(next, true);
     setProducts(next);
@@ -126,8 +125,14 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     setDiscountInput("");
     setSplitOpen(false);
     setCartOpen(false);
-    setToast("تم تسجيل الفاتورة بنجاح");
     setPrintSale(payload);
+    const result = await commitSale(payload);
+    if (result.synced) {
+      setToast("تم تسجيل الفاتورة بنجاح");
+    } else {
+      console.error("[pos] cafe_create_sale", result.error, payload);
+      setToast(`حُفظت الفاتورة محلياً وتعذرت المزامنة: ${result.error}`);
+    }
     setPending(false);
   }
 
@@ -166,9 +171,9 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
         return item ? setQty(current, id, item.qty - 1) : current;
       }),
     onRemove: (id: string) => setItems((current) => removeItem(current, id)),
-    onCash: () => completeSale("cash", { cash: totals.total, card: 0, bank: 0 }),
-    onCard: () => completeSale("card", { cash: 0, card: totals.total, bank: 0 }),
-    onBank: () => completeSale("bank_transfer", { cash: 0, card: 0, bank: totals.total }),
+    onCash: () => void completeSale("cash", { cash: totals.total, card: 0, bank: 0 }),
+    onCard: () => void completeSale("card", { cash: 0, card: totals.total, bank: 0 }),
+    onBank: () => void completeSale("bank_transfer", { cash: 0, card: 0, bank: totals.total }),
     onSplit: () => setSplitOpen(true),
     onCancel: handleCancel,
   };
@@ -205,7 +210,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
           totalMinor={totals.total}
           pending={pending}
           onClose={() => setSplitOpen(false)}
-          onConfirm={(parts) => completeSale("split", parts)}
+          onConfirm={(parts) => void completeSale("split", parts)}
         />
       ) : null}
       {cancelOpen ? (

@@ -42,7 +42,22 @@ const COALESCE_GROUPS: SyncOpType[][] = [
 ];
 
 export function isMissingRelation(message: string): boolean {
-  return /42P01|PGRST205|schema cache|does not exist|relation .* does not exist/i.test(message);
+  return /42P01|PGRST205|could not find the table|relation .* does not exist/i.test(message);
+}
+
+export function isMissingFunction(message: string): boolean {
+  return /PGRST202|could not find the function/i.test(message);
+}
+
+export function rpcFailureMessage(data: unknown): string | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return null;
+  }
+  const row = data as Record<string, unknown>;
+  if (row.ok === false) {
+    return String(row.error ?? row.message ?? "rpc");
+  }
+  return null;
 }
 
 export function nextBackoffMs(attempts: number): number {
