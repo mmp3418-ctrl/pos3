@@ -105,7 +105,7 @@ export function ExpensesWorkspace() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-hidden">
       <form onSubmit={handleSubmit} noValidate className="rounded-2xl border border-line bg-card p-5">
         <h2 className="text-base font-semibold">{editing ? "تعديل مصروف" : "إضافة مصروف"}</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -171,35 +171,52 @@ export function ExpensesWorkspace() {
         {visible.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">لا توجد مصروفات مطابقة.</p>
         ) : (
-          <table className="w-full min-w-[44rem] text-sm">
-            <thead>
-              <tr className="border-b border-line text-start text-muted">
-                <th className="px-5 py-2 font-medium">التاريخ</th>
-                <th className="px-5 py-2 font-medium">البيان</th>
-                <th className="px-5 py-2 font-medium">التصنيف</th>
-                <th className="px-5 py-2 font-medium">المبلغ</th>
-                <th className="px-5 py-2 font-medium">الدفع</th>
-                <th className="px-5 py-2 font-medium">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <ul className="divide-y divide-zinc-100 md:hidden">
               {visible.map((row) => (
-                <tr key={row.id} className="border-b border-zinc-100">
-                  <td className="px-5 py-3 tabular-nums">{row.date}</td>
-                  <td className="px-5 py-3 font-medium">{row.title}</td>
-                  <td className="px-5 py-3">{EXPENSE_CATEGORY_LABELS[row.category]}</td>
-                  <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(row.amount) ?? 0)}</td>
-                  <td className="px-5 py-3">{EXPENSE_PAYMENT_LABELS[row.payment_method]}</td>
-                  <td className="px-5 py-3">
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => fill(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">تعديل</button>
-                      <button type="button" onClick={() => setDeleting(row)} className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger">حذف</button>
-                    </div>
-                  </td>
-                </tr>
+                <li key={row.id} className="px-5 py-3">
+                  <p className="font-medium">{row.title}</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {row.date} · {EXPENSE_CATEGORY_LABELS[row.category]} · {EXPENSE_PAYMENT_LABELS[row.payment_method]}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(row.amount) ?? 0)}</p>
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" onClick={() => fill(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">تعديل</button>
+                    <button type="button" onClick={() => setDeleting(row)} className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger">حذف</button>
+                  </div>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+            <table className="hidden w-full text-sm md:table">
+              <thead>
+                <tr className="border-b border-line text-start text-muted">
+                  <th className="px-5 py-2 font-medium">التاريخ</th>
+                  <th className="px-5 py-2 font-medium">البيان</th>
+                  <th className="px-5 py-2 font-medium">التصنيف</th>
+                  <th className="px-5 py-2 font-medium">المبلغ</th>
+                  <th className="px-5 py-2 font-medium">الدفع</th>
+                  <th className="px-5 py-2 font-medium">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((row) => (
+                  <tr key={row.id} className="border-b border-zinc-100">
+                    <td className="px-5 py-3 tabular-nums">{row.date}</td>
+                    <td className="px-5 py-3 font-medium">{row.title}</td>
+                    <td className="px-5 py-3">{EXPENSE_CATEGORY_LABELS[row.category]}</td>
+                    <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(row.amount) ?? 0)}</td>
+                    <td className="px-5 py-3">{EXPENSE_PAYMENT_LABELS[row.payment_method]}</td>
+                    <td className="px-5 py-3">
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => fill(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">تعديل</button>
+                        <button type="button" onClick={() => setDeleting(row)} className="min-h-11 rounded-xl px-3 text-sm font-medium text-danger">حذف</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </section>
       {deleting ? (

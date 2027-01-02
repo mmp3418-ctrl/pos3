@@ -1,23 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { CartPanel } from "@/components/pos/CartPanel";
+import { CartPanel, MobileCartDock } from "@/components/pos/CartPanel";
 import { ConfirmDialog } from "@/components/pos/ConfirmDialog";
 import { ProductGrid } from "@/components/pos/ProductGrid";
 import { SplitPaymentDialog } from "@/components/pos/SplitPaymentDialog";
 import { Toast } from "@/components/pos/Toast";
 import { ReceiptPreview } from "@/components/receipt/ReceiptPreview";
-import { Modal } from "@/components/ui/Modal";
+import { useShell } from "@/components/shell/ShellContext";
 import { fetchProducts, readCachedProducts, subscribeProducts, writeCachedProducts } from "@/lib/catalog";
 import { grandTotalMinor } from "@/lib/pos/cart-math";
 import { addProduct, removeItem, setQty } from "@/lib/pos/cart";
 import { decrementStock } from "@/lib/pos/product-fields";
 import type { CafeProduct, CartItem, PaymentMethod, SalePayload } from "@/lib/pos/types";
-import { printNode } from "@/lib/print";
+import { printSaleReceipt } from "@/lib/print";
 import { buildSale, enqueueSale } from "@/lib/sales";
 import { readSettings } from "@/lib/settings";
-import { useShell } from "@/components/shell/ShellContext";
 
 export function CashierWorkspace({ cashier }: { cashier: string }) {
   const { search } = useShell();
@@ -31,7 +30,9 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
   const [toast, setToast] = useState<string | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [receipt, setReceipt] = useState<SalePayload | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [printSale, setPrintSale] = useState<SalePayload | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
 
   const totals = useMemo(() => grandTotalMinor(items, discountInput), [discountInput, items]);
   const categories = useMemo(
@@ -74,6 +75,32 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (!printSale) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void printSaleReceipt({
+        sale: printSale,
+        settings: readSettings(),
+        node: printRef.current,
+      }).then((result) => {
+        if (cancelled) {
+          return;
+        }
+        if (result.notice) {
+          setToast(result.notice);
+        }
+        setPrintSale(null);
+      });
+    }, 60);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [printSale]);
+
   function completeSale(
     method: PaymentMethod,
     amounts: { cash: number; card: number; bank: number },
@@ -98,30 +125,56 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     setItems([]);
     setDiscountInput("");
     setSplitOpen(false);
+    setCartOpen(false);
     setToast("تم تسجيل الفاتورة بنجاح");
-    setReceipt(payload);
+    setPrintSale(payload);
     setPending(false);
-    const settings = readSettings();
-    if (settings.auto_print) {
-      window.setTimeout(() => {
-        const node = document.getElementById("sale-receipt");
-        if (node instanceof HTMLElement) {
-          printNode(node, settings.silent_print);
-        }
-      }, 80);
-    }
   }
 
   function handleCancel() {
     if (items.length === 0) {
       setDiscountInput("");
+      setCartOpen(false);
       return;
     }
     setCancelOpen(true);
   }
 
+  const cartProps = {
+    items,
+    discountInput,
+    subtotalMinor: totals.subtotal,
+    discountMinor: totals.discount,
+    totalMinor: totals.total,
+    pending,
+    onDiscount: setDiscountInput,
+    onIncrease: (id: string) =>
+      setItems((current) => {
+        const item = current.find((entry) => entry.product_id === id);
+        const product = products.find((entry) => entry.id === id);
+        if (!item || !product || item.qty >= product.stock) {
+          if (item && product && item.qty >= product.stock) {
+            setToast("لا توجد كمية كافية.");
+          }
+          return current;
+        }
+        return setQty(current, id, item.qty + 1);
+      }),
+    onDecrease: (id: string) =>
+      setItems((current) => {
+        const item = current.find((entry) => entry.product_id === id);
+        return item ? setQty(current, id, item.qty - 1) : current;
+      }),
+    onRemove: (id: string) => setItems((current) => removeItem(current, id)),
+    onCash: () => completeSale("cash", { cash: totals.total, card: 0, bank: 0 }),
+    onCard: () => completeSale("card", { cash: 0, card: totals.total, bank: 0 }),
+    onBank: () => completeSale("bank_transfer", { cash: 0, card: 0, bank: totals.total }),
+    onSplit: () => setSplitOpen(true),
+    onCancel: handleCancel,
+  };
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 pb-[calc(15rem+env(safe-area-inset-bottom,0px))] lg:flex-row lg:pb-0">
       <ProductGrid
         products={visible}
         categories={categories}
@@ -140,39 +193,12 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
           })
         }
       />
-      <CartPanel
-        items={items}
-        discountInput={discountInput}
-        subtotalMinor={totals.subtotal}
-        discountMinor={totals.discount}
-        totalMinor={totals.total}
-        pending={pending}
-        onDiscount={setDiscountInput}
-        onIncrease={(id) =>
-          setItems((current) => {
-            const item = current.find((entry) => entry.product_id === id);
-            const product = products.find((entry) => entry.id === id);
-            if (!item || !product || item.qty >= product.stock) {
-              if (item && product && item.qty >= product.stock) {
-                setToast("لا توجد كمية كافية.");
-              }
-              return current;
-            }
-            return setQty(current, id, item.qty + 1);
-          })
-        }
-        onDecrease={(id) =>
-          setItems((current) => {
-            const item = current.find((entry) => entry.product_id === id);
-            return item ? setQty(current, id, item.qty - 1) : current;
-          })
-        }
-        onRemove={(id) => setItems((current) => removeItem(current, id))}
-        onCash={() => completeSale("cash", { cash: totals.total, card: 0, bank: 0 })}
-        onCard={() => completeSale("card", { cash: 0, card: totals.total, bank: 0 })}
-        onBank={() => completeSale("bank_transfer", { cash: 0, card: 0, bank: totals.total })}
-        onSplit={() => setSplitOpen(true)}
-        onCancel={handleCancel}
+      <CartPanel {...cartProps} />
+      <MobileCartDock
+        {...cartProps}
+        open={cartOpen}
+        onToggle={() => setCartOpen((value) => !value)}
+        onClose={() => setCartOpen(false)}
       />
       {splitOpen ? (
         <SplitPaymentDialog
@@ -192,29 +218,14 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
             setItems([]);
             setDiscountInput("");
             setCancelOpen(false);
+            setCartOpen(false);
           }}
         />
       ) : null}
-      {receipt ? (
-        <Modal title="إيصال البيع" onClose={() => setReceipt(null)}>
-          <div id="sale-receipt" className="flex justify-center">
-            <ReceiptPreview settings={readSettings()} sale={receipt} />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              const node = document.getElementById("sale-receipt");
-              if (node instanceof HTMLElement) {
-                printNode(node, readSettings().silent_print);
-              }
-            }}
-            className="mt-4 min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-white"
-          >
-            طباعة الإيصال
-          </button>
-        </Modal>
-      ) : null}
-      <Toast message={toast} />
+      <div className="pointer-events-none fixed start-0 top-0 h-0 w-0 overflow-hidden" aria-hidden="true">
+        <div ref={printRef}>{printSale ? <ReceiptPreview settings={readSettings()} sale={printSale} /> : null}</div>
+      </div>
+      <Toast message={toast} offsetClass="bottom-[calc(15.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-6" />
     </div>
   );
 }

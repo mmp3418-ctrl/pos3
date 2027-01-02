@@ -1,10 +1,11 @@
 "use client";
 
+import { PaymentActions } from "@/components/pos/PaymentActions";
 import { formatLyd } from "@/lib/money";
 import { lineTotalMinor } from "@/lib/pos/cart-math";
 import type { CartItem } from "@/lib/pos/types";
 
-export function CartPanel({
+function CartBody({
   items,
   discountInput,
   subtotalMinor,
@@ -15,11 +16,6 @@ export function CartPanel({
   onIncrease,
   onDecrease,
   onRemove,
-  onCash,
-  onCard,
-  onBank,
-  onSplit,
-  onCancel,
 }: {
   items: CartItem[];
   discountInput: string;
@@ -31,23 +27,10 @@ export function CartPanel({
   onIncrease: (productId: string) => void;
   onDecrease: (productId: string) => void;
   onRemove: (productId: string) => void;
-  onCash: () => void;
-  onCard: () => void;
-  onBank: () => void;
-  onSplit: () => void;
-  onCancel: () => void;
 }) {
   const empty = items.length === 0;
-  const locked = pending || empty;
-
   return (
-    <aside
-      aria-label="السلة"
-      className="flex min-h-[22rem] w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card lg:h-full lg:max-w-[28rem] lg:min-w-[22rem]"
-    >
-      <div className="border-b border-line px-5 py-4">
-        <h2 className="text-base font-semibold text-ink">السلة</h2>
-      </div>
+    <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
         {empty ? (
           <p className="py-10 text-center text-sm text-muted">السلة فارغة.</p>
@@ -117,49 +100,117 @@ export function CartPanel({
             <dd className="text-2xl font-semibold tabular-nums">{formatLyd(totalMinor)}</dd>
           </div>
         </dl>
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="إجراءات الكاشير">
-          <button
-            type="button"
-            disabled={locked}
-            onClick={onCash}
-            className="min-h-12 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            نقداً
-          </button>
-          <button
-            type="button"
-            disabled={locked}
-            onClick={onCard}
-            className="min-h-12 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            بطاقة
-          </button>
-          <button
-            type="button"
-            disabled={locked}
-            onClick={onBank}
-            className="min-h-12 rounded-xl bg-accent px-2 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            تحويل مصرفي
-          </button>
-          <button
-            type="button"
-            disabled={locked}
-            onClick={onSplit}
-            className="min-h-12 rounded-xl border border-line px-2 text-sm font-semibold text-ink disabled:opacity-60"
-          >
-            تقسيم
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={onCancel}
-            className="col-span-2 min-h-12 rounded-xl border border-line px-2 text-sm font-medium text-ink disabled:opacity-60"
-          >
-            إلغاء
-          </button>
-        </div>
+      </div>
+    </>
+  );
+}
+
+type CartHandlers = {
+  items: CartItem[];
+  discountInput: string;
+  subtotalMinor: number;
+  discountMinor: number;
+  totalMinor: number;
+  pending: boolean;
+  onDiscount: (value: string) => void;
+  onIncrease: (productId: string) => void;
+  onDecrease: (productId: string) => void;
+  onRemove: (productId: string) => void;
+  onCash: () => void;
+  onCard: () => void;
+  onBank: () => void;
+  onSplit: () => void;
+  onCancel: () => void;
+};
+
+export function CartPanel(props: CartHandlers) {
+  return (
+    <aside
+      aria-label="السلة"
+      className="hidden min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card lg:flex lg:h-full lg:max-w-[28rem] lg:min-w-[22rem]"
+    >
+      <div className="border-b border-line px-5 py-4">
+        <h2 className="text-base font-semibold text-ink">السلة</h2>
+      </div>
+      <CartBody {...props} />
+      <div className="border-t border-line px-5 py-4">
+        <PaymentActions
+          pending={props.pending}
+          empty={props.items.length === 0}
+          onCash={props.onCash}
+          onCard={props.onCard}
+          onBank={props.onBank}
+          onSplit={props.onSplit}
+          onCancel={props.onCancel}
+        />
       </div>
     </aside>
+  );
+}
+
+export function MobileCartDock({
+  open,
+  onToggle,
+  onClose,
+  ...props
+}: CartHandlers & {
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="lg:hidden">
+      {open ? (
+        <button
+          type="button"
+          className="fixed inset-0 z-30 bg-black/40"
+          aria-label="إغلاق السلة"
+          onClick={onClose}
+        />
+      ) : null}
+      {open ? (
+        <section
+          aria-label="تفاصيل السلة"
+          className="fixed inset-x-0 z-40 flex max-h-[55dvh] flex-col overflow-hidden rounded-t-2xl border border-line bg-card"
+          style={{ bottom: "calc(15rem + env(safe-area-inset-bottom, 0px))" }}
+        >
+          <div className="flex items-center justify-between border-b border-line px-5 py-3">
+            <h2 className="text-base font-semibold">السلة</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-10 rounded-xl border border-line px-3 text-sm font-medium"
+            >
+              إغلاق
+            </button>
+          </div>
+          <CartBody {...props} />
+        </section>
+      ) : null}
+      <div
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-card px-3 pt-2"
+        style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom, 0px))" }}
+      >
+        <button
+          type="button"
+          onClick={onToggle}
+          className="mb-2 flex min-h-11 w-full items-center justify-between rounded-xl border border-line px-3 text-sm"
+        >
+          <span>
+            السلة · {props.items.length} {props.items.length === 1 ? "صنف" : "أصناف"}
+          </span>
+          <span className="font-semibold tabular-nums">{formatLyd(props.totalMinor)}</span>
+        </button>
+        <PaymentActions
+          pending={props.pending}
+          empty={props.items.length === 0}
+          onCash={props.onCash}
+          onCard={props.onCard}
+          onBank={props.onBank}
+          onSplit={props.onSplit}
+          onCancel={props.onCancel}
+        />
+      </div>
+    </div>
   );
 }

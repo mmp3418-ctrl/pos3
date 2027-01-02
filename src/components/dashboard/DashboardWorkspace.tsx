@@ -20,7 +20,7 @@ import { formatTime, inRange, previousRange } from "@/lib/dates";
 import { fetchExpenses, readExpenses, subscribeExpenses } from "@/lib/expenses";
 import { formatLyd, formatLydSigned, toMinor } from "@/lib/money";
 import type { SalePayload } from "@/lib/pos/types";
-import { printNode } from "@/lib/print";
+import { printSaleReceipt } from "@/lib/print";
 import { PAYMENT_LABELS } from "@/lib/reports";
 import { fetchReturns, readReturns, subscribeReturns } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
@@ -51,12 +51,25 @@ export function DashboardWorkspace() {
   }, []);
 
   useEffect(() => {
-    if (!printSale || !printRef.current) {
+    if (!printSale) {
       return;
     }
-    printNode(printRef.current, readSettings().silent_print);
-    const timer = window.setTimeout(() => setPrintSale(null), 700);
-    return () => window.clearTimeout(timer);
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void printSaleReceipt({
+        sale: printSale,
+        settings: readSettings(),
+        node: printRef.current,
+      }).then(() => {
+        if (!cancelled) {
+          setPrintSale(null);
+        }
+      });
+    }, 60);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [printSale]);
 
   const previous = previousRange(range.from, range.to);
@@ -118,7 +131,7 @@ export function DashboardWorkspace() {
   ];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto">
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
           <article
@@ -189,7 +202,7 @@ export function DashboardWorkspace() {
           ) : (
             <ul className="divide-y divide-zinc-100">
               {invoices.map((sale) => (
-                <li key={sale.idempotency_key} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                <li key={sale.idempotency_key} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
                   <div className="min-w-0">
                     <p className="font-medium tabular-nums">{invoiceCode(sale.idempotency_key)}</p>
                     <p className="text-xs text-muted">
@@ -218,26 +231,38 @@ export function DashboardWorkspace() {
           {top.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-muted">لا توجد مبيعات في هذه الفترة.</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-start text-muted">
-                  <th className="px-5 py-2 font-medium">الصنف</th>
-                  <th className="px-5 py-2 font-medium">الطلبات</th>
-                  <th className="px-5 py-2 font-medium">الإيرادات</th>
-                  <th className="px-5 py-2 font-medium">النمو</th>
-                </tr>
-              </thead>
-              <tbody>
+            <>
+              <ul className="divide-y divide-zinc-100 md:hidden">
                 {top.map((item) => (
-                  <tr key={item.name} className="border-b border-zinc-100">
-                    <td className="px-5 py-3 font-medium">{item.name}</td>
-                    <td className="px-5 py-3 tabular-nums">{item.qty}</td>
-                    <td className="px-5 py-3 tabular-nums">{formatLyd(item.total)}</td>
-                    <td className="px-5 py-3 tabular-nums text-muted">{formatDelta(item.growth)}</td>
-                  </tr>
+                  <li key={item.name} className="px-5 py-3 text-sm">
+                    <p className="font-medium">{item.name}</p>
+                    <p className="mt-1 tabular-nums text-muted">
+                      {item.qty} طلب · {formatLyd(item.total)} · {formatDelta(item.growth)}
+                    </p>
+                  </li>
                 ))}
-              </tbody>
-            </table>
+              </ul>
+              <table className="hidden w-full text-sm md:table">
+                <thead>
+                  <tr className="border-b border-line text-start text-muted">
+                    <th className="px-5 py-2 font-medium">الصنف</th>
+                    <th className="px-5 py-2 font-medium">الطلبات</th>
+                    <th className="px-5 py-2 font-medium">الإيرادات</th>
+                    <th className="px-5 py-2 font-medium">النمو</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {top.map((item) => (
+                    <tr key={item.name} className="border-b border-zinc-100">
+                      <td className="px-5 py-3 font-medium">{item.name}</td>
+                      <td className="px-5 py-3 tabular-nums">{item.qty}</td>
+                      <td className="px-5 py-3 tabular-nums">{formatLyd(item.total)}</td>
+                      <td className="px-5 py-3 tabular-nums text-muted">{formatDelta(item.growth)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </article>
       </section>

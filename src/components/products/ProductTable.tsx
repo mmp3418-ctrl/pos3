@@ -86,7 +86,7 @@ export function ProductTable({
                 </li>
               ))}
             </ul>
-            <table className="hidden w-full min-w-[40rem] text-sm md:table">
+            <table className="hidden w-full text-sm md:table">
               <thead>
                 <tr className="border-b border-line text-start text-muted">
                   <th className="py-2 font-medium">اسم المنتج</th>

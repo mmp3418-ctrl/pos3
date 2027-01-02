@@ -33,7 +33,7 @@ export function ProductGrid({
   onAdd: (product: CafeProduct) => void;
 }) {
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden">
       <div className="flex flex-wrap items-center gap-2">
         {["الكل", ...categories].map((name) => (
           <button

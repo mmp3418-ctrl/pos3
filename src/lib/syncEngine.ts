@@ -28,8 +28,10 @@ export type SyncStatus = {
 
 const handlers = new Map<SyncOpType, SyncHandler>();
 let flushing = false;
+let hydrating = false;
 let started = false;
 let tableHandler: TableChangeHandler | null = null;
+let hydrateAll: (() => Promise<void>) | null = null;
 
 export function registerSyncHandler(type: SyncOpType, handler: SyncHandler): void {
   handlers.set(type, handler);
@@ -192,6 +194,22 @@ export async function flushOutbox(): Promise<void> {
     flushing = false;
     emitStatus();
   }
+  if (!flushing && isOnline() && dueOutboxHead(readOutbox(), Date.now())) {
+    void flushOutbox();
+  }
+}
+
+async function hydrateAndFlush(): Promise<void> {
+  if (typeof window === "undefined" || hydrating) {
+    return;
+  }
+  hydrating = true;
+  try {
+    await hydrateAll?.();
+  } finally {
+    hydrating = false;
+  }
+  await flushOutbox();
 }
 
 function subscribeRealtime(): () => void {
@@ -218,29 +236,40 @@ export async function startSyncEngine(hooks: {
   if (typeof window === "undefined") {
     return () => undefined;
   }
+  hydrateAll = hooks.hydrate;
+  tableHandler = hooks.onTableChange;
   if (started) {
-    tableHandler = hooks.onTableChange;
-    void hooks.hydrate();
-    void flushOutbox();
+    void hydrateAndFlush();
     return () => undefined;
   }
   started = true;
-  tableHandler = hooks.onTableChange;
   await restorePersistentStore();
-  const kick = () => {
+  const onVisible = () => {
+    if (document.visibilityState === "visible") {
+      void hydrateAndFlush();
+    }
+  };
+  const onOnline = () => {
+    void hydrateAndFlush();
+  };
+  const onFlush = () => {
     void flushOutbox();
   };
-  window.addEventListener("online", kick);
-  document.addEventListener("visibilitychange", kick);
-  const timer = window.setInterval(kick, 12000);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("focus", onVisible);
+  window.addEventListener("pageshow", onVisible);
+  document.addEventListener("visibilitychange", onVisible);
+  const timer = window.setInterval(onFlush, 12000);
   const stopRealtime = subscribeRealtime();
-  await hooks.hydrate();
-  kick();
+  await hydrateAndFlush();
   return () => {
     started = false;
     tableHandler = null;
-    window.removeEventListener("online", kick);
-    document.removeEventListener("visibilitychange", kick);
+    hydrateAll = null;
+    window.removeEventListener("online", onOnline);
+    window.removeEventListener("focus", onVisible);
+    window.removeEventListener("pageshow", onVisible);
+    document.removeEventListener("visibilitychange", onVisible);
     window.clearInterval(timer);
     stopRealtime();
   };

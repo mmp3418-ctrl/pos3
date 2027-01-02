@@ -35,7 +35,7 @@ export function AppSidebar({
         />
       ) : null}
       <aside
-        className={`fixed inset-y-0 start-0 z-40 flex w-[240px] shrink-0 flex-col border-e border-frame-line bg-frame text-zinc-100 transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 start-0 z-40 flex w-[min(240px,100%)] max-w-[100vw] shrink-0 flex-col border-e border-frame-line bg-frame text-zinc-100 transition-transform duration-200 lg:static lg:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
         }`}
       >

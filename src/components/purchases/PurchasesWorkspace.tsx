@@ -114,7 +114,7 @@ export function PurchasesWorkspace() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-hidden">
       <form onSubmit={handleSubmit} noValidate className="rounded-2xl border border-line bg-card p-5">
         <h2 className="text-base font-semibold">فاتورة مشتريات</h2>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -235,32 +235,48 @@ export function PurchasesWorkspace() {
         {visibleRows.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">لا توجد فواتير مشتريات بعد.</p>
         ) : (
-          <table className="w-full min-w-[40rem] text-sm">
-            <thead>
-              <tr className="border-b border-line text-start text-muted">
-                <th className="px-5 py-2 font-medium">التاريخ</th>
-                <th className="px-5 py-2 font-medium">المورد</th>
-                <th className="px-5 py-2 font-medium">الحالة</th>
-                <th className="px-5 py-2 font-medium">الإجمالي</th>
-                <th className="px-5 py-2 font-medium">تفاصيل</th>
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <ul className="divide-y divide-zinc-100 md:hidden">
               {visibleRows.map((row) => (
-                <tr key={row.idempotency_key} className="border-b border-zinc-100">
-                  <td className="px-5 py-3">{formatDateTime(row.created_at)}</td>
-                  <td className="px-5 py-3 font-medium">{row.supplier_name}</td>
-                  <td className="px-5 py-3">{PURCHASE_STATUS_LABELS[row.payment_status]}</td>
-                  <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(row.total) ?? 0)}</td>
-                  <td className="px-5 py-3">
-                    <button type="button" onClick={() => setDetails(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">
-                      عرض
-                    </button>
-                  </td>
-                </tr>
+                <li key={row.idempotency_key} className="px-5 py-3">
+                  <p className="font-medium">{row.supplier_name}</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {formatDateTime(row.created_at)} · {PURCHASE_STATUS_LABELS[row.payment_status]}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(row.total) ?? 0)}</p>
+                  <button type="button" onClick={() => setDetails(row)} className="mt-3 min-h-11 rounded-xl border border-line px-3 text-sm font-medium">
+                    عرض
+                  </button>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+            <table className="hidden w-full text-sm md:table">
+              <thead>
+                <tr className="border-b border-line text-start text-muted">
+                  <th className="px-5 py-2 font-medium">التاريخ</th>
+                  <th className="px-5 py-2 font-medium">المورد</th>
+                  <th className="px-5 py-2 font-medium">الحالة</th>
+                  <th className="px-5 py-2 font-medium">الإجمالي</th>
+                  <th className="px-5 py-2 font-medium">تفاصيل</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((row) => (
+                  <tr key={row.idempotency_key} className="border-b border-zinc-100">
+                    <td className="px-5 py-3">{formatDateTime(row.created_at)}</td>
+                    <td className="px-5 py-3 font-medium">{row.supplier_name}</td>
+                    <td className="px-5 py-3">{PURCHASE_STATUS_LABELS[row.payment_status]}</td>
+                    <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(row.total) ?? 0)}</td>
+                    <td className="px-5 py-3">
+                      <button type="button" onClick={() => setDetails(row)} className="min-h-11 rounded-xl border border-line px-3 text-sm font-medium">
+                        عرض
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </section>
       {details ? (

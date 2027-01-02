@@ -104,7 +104,7 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-hidden">
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-base font-semibold">المبيعات</h2>
@@ -113,7 +113,26 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
           <p className="px-5 py-12 text-center text-sm text-muted">لا توجد فواتير مبيعات.</p>
         ) : (
           <div className="min-h-0 flex-1 overflow-auto">
-            <table className="w-full min-w-[44rem] text-sm">
+            <ul className="divide-y divide-zinc-100 md:hidden">
+              {visible.map((sale) => (
+                <li key={sale.idempotency_key} className="px-5 py-3">
+                  <p className="font-medium">{formatDateTime(sale.created_at)}</p>
+                  <p className="mt-1 text-sm text-muted">
+                    {sale.cashier} · {PAYMENT_LABELS[sale.payment_method]}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                      عرض
+                    </button>
+                    <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                      مرتجع
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <table className="hidden w-full text-sm md:table">
               <thead>
                 <tr className="border-b border-line text-start text-muted">
                   <th className="px-5 py-2 font-medium">التاريخ</th>
@@ -154,7 +173,7 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
         ) : (
           <ul className="mt-3 divide-y divide-zinc-100 text-sm">
             {returns.slice(0, 8).map((row) => (
-              <li key={row.idempotency_key} className="flex justify-between gap-3 py-2">
+              <li key={row.idempotency_key} className="flex flex-wrap justify-between gap-3 py-2">
                 <span>
                   {formatDateTime(row.created_at)} — {row.items.map((item) => item.name).join("، ")}
                 </span>

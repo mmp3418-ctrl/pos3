@@ -15,13 +15,15 @@ import {
   type PageKey,
   type PagePermissions,
 } from "@/lib/pages";
-import { printNode } from "@/lib/print";
+import { printSaleReceipt } from "@/lib/print";
 import {
+  DEFAULT_PRINT_BRIDGE_URL,
   fetchSettings,
   readSettings,
   saveSettings,
   subscribeSettings,
   type CafeSettings,
+  type PrintMode,
 } from "@/lib/settings";
 import { ensureLocalUsers, fetchUsers, readUsers, saveUser, subscribeUsers, type CafeUser } from "@/lib/users";
 import { useShell } from "@/components/shell/ShellContext";
@@ -145,7 +147,7 @@ export function SettingsWorkspace({ username }: { username: string }) {
   ];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-hidden">
       <nav aria-label="أقسام الإعدادات" className="flex flex-wrap gap-2">
         {tabs.map(([id, label]) => (
           <button
@@ -225,9 +227,37 @@ export function SettingsWorkspace({ username }: { username: string }) {
               <input type="checkbox" checked={settings.cash_drawer} onChange={(event) => patch("cash_drawer", event.target.checked)} />
               درج النقد مفعّل
             </label>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
-              <input type="checkbox" checked={settings.silent_print} onChange={(event) => patch("silent_print", event.target.checked)} />
-              طباعة صامتة
+            <fieldset className="grid gap-2">
+              <legend className="text-sm font-medium">وضع الطباعة</legend>
+              {(
+                [
+                  ["silent_print", "طباعة صامتة عبر الوكيل المحلي"],
+                  ["iframe", "طباعة عبر إطار مخفي"],
+                ] as Array<[PrintMode, string]>
+              ).map(([value, label]) => (
+                <label key={value} className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="print_mode"
+                    checked={settings.print_mode === value}
+                    onChange={() => {
+                      const next = { ...settings, print_mode: value, silent_print: value === "silent_print" };
+                      setSettings(next);
+                    }}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <label className="grid gap-2 text-sm">
+              <span className="font-medium">عنوان وكيل الطباعة</span>
+              <input
+                dir="ltr"
+                value={settings.print_bridge_url}
+                onChange={(event) => patch("print_bridge_url", event.target.value)}
+                placeholder={DEFAULT_PRINT_BRIDGE_URL}
+                className={field}
+              />
             </label>
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
@@ -237,10 +267,13 @@ export function SettingsWorkspace({ username }: { username: string }) {
             <button
               type="button"
               onClick={() => {
-                if (previewRef.current) {
-                  printNode(previewRef.current, settings.silent_print);
-                }
-                setToast("أُرسل أمر طباعة تجريبية.");
+                void printSaleReceipt({
+                  sale: sampleSale(username),
+                  settings,
+                  node: previewRef.current,
+                }).then((result) => {
+                  setToast(result.notice ?? "أُرسل أمر طباعة تجريبية.");
+                });
               }}
               className="min-h-11 rounded-xl border border-line px-4 text-sm font-medium"
             >

@@ -9,6 +9,9 @@ export const SETTINGS_KEY = "cafe7070.settings";
 export const SETTINGS_CHANGED_EVENT = "cafe7070-settings-changed";
 
 export type PaperWidth = "80mm" | "58mm";
+export type PrintMode = "silent_print" | "iframe";
+
+export const DEFAULT_PRINT_BRIDGE_URL = "http://127.0.0.1:9100";
 
 export type CafeSettings = {
   business_name: string;
@@ -21,6 +24,8 @@ export type CafeSettings = {
   barcode_scanner: boolean;
   cash_drawer: boolean;
   silent_print: boolean;
+  print_mode: PrintMode;
+  print_bridge_url: string;
   header_text: string;
   footer_text: string;
   paper_width: PaperWidth;
@@ -42,7 +47,9 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   label_printer: "Xprinter XP-246B",
   barcode_scanner: true,
   cash_drawer: true,
-  silent_print: false,
+  silent_print: true,
+  print_mode: "silent_print",
+  print_bridge_url: DEFAULT_PRINT_BRIDGE_URL,
   header_text: "أهلاً بكم في كافيه 7070",
   footer_text: "شكراً لزيارتكم",
   paper_width: "80mm",
@@ -51,11 +58,21 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   show_tax: true,
   show_cashier: true,
   show_payment_breakdown: true,
-  auto_print: false,
+  auto_print: true,
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function mapPrintMode(source: Record<string, unknown>): PrintMode {
+  if (source.print_mode === "iframe") {
+    return "iframe";
+  }
+  if (source.print_mode === "silent_print") {
+    return "silent_print";
+  }
+  return source.silent_print === false ? "iframe" : "silent_print";
 }
 
 export function mapSettings(row: unknown): CafeSettings {
@@ -72,7 +89,10 @@ export function mapSettings(row: unknown): CafeSettings {
     label_printer: String(source.label_printer ?? DEFAULT_SETTINGS.label_printer),
     barcode_scanner: source.barcode_scanner !== false,
     cash_drawer: source.cash_drawer !== false,
-    silent_print: source.silent_print === true,
+    silent_print: mapPrintMode(source) === "silent_print",
+    print_mode: mapPrintMode(source),
+    print_bridge_url:
+      String(source.print_bridge_url ?? DEFAULT_PRINT_BRIDGE_URL).trim() || DEFAULT_PRINT_BRIDGE_URL,
     header_text: String(source.header_text ?? DEFAULT_SETTINGS.header_text),
     footer_text: String(source.footer_text ?? DEFAULT_SETTINGS.footer_text),
     paper_width: source.paper_width === "58mm" ? "58mm" : "80mm",

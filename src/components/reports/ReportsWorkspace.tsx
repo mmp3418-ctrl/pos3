@@ -64,7 +64,7 @@ export function ReportsWorkspace() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto">
       <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-5 py-4">
         <p className="text-sm text-muted">
           من {range.from} إلى {range.to}

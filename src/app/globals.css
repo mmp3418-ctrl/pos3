@@ -20,12 +20,19 @@
 html,
 body {
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
   background: var(--color-frame);
   color: var(--color-ink);
+}
+
+.app-shell {
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 *:focus-visible {
