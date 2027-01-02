@@ -32,7 +32,6 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (username: string) => 
       <section className="w-full max-w-md rounded-2xl border border-zinc-200/70 bg-card p-8 shadow-sm">
         <p className="text-sm font-medium text-muted">{CAFE_ADDRESS}</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">{CAFE_NAME}</h1>
-        <p className="mt-2 text-sm text-muted">أدخل اسم المستخدم وكلمة المرور للمتابعة.</p>
         <form className="mt-8 grid gap-4" onSubmit={handleSubmit} noValidate>
           <label className="grid gap-2 text-sm">
             <span className="font-medium">اسم المستخدم</span>

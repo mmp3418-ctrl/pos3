@@ -1,0 +1,247 @@
+import { readJson, readList, restorePersistentStore, writeJson } from "@/lib/json-store";
+import { emitEvent, subscribeEvent } from "@/lib/realtime";
+import { callRpc } from "@/lib/rpc";
+import { createCafeClient } from "@/lib/supabase";
+import {
+  coalesceOutbox,
+  dueOutboxHead,
+  nextBackoffMs,
+  pendingCount,
+  SYNC_TABLES,
+  type OutboxItem,
+  type SyncOpType,
+  type SyncTable,
+} from "@/lib/sync-logic";
+
+export const OUTBOX_KEY = "cafe7070.outbox";
+export const DEVICE_ID_KEY = "cafe7070.device_id";
+export const SYNC_STATUS_EVENT = "cafe7070-sync-status";
+export const MIGRATED_KEY = "cafe7070.outbox.v2";
+
+export type SyncHandler = (payload: unknown, item: OutboxItem) => Promise<{ ok: boolean; error: string | null }>;
+export type TableChangeHandler = (table: SyncTable) => void;
+
+export type SyncStatus = {
+  online: boolean;
+  pending: number;
+};
+
+const handlers = new Map<SyncOpType, SyncHandler>();
+let flushing = false;
+let started = false;
+let tableHandler: TableChangeHandler | null = null;
+
+export function registerSyncHandler(type: SyncOpType, handler: SyncHandler): void {
+  handlers.set(type, handler);
+}
+
+export function deviceId(): string {
+  const existing = readJson<string>(DEVICE_ID_KEY, "");
+  if (existing && existing.trim()) {
+    return existing.trim();
+  }
+  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `dev_${Date.now()}`;
+  writeJson(DEVICE_ID_KEY, id);
+  return id;
+}
+
+export function readOutbox(): OutboxItem[] {
+  return (readList(OUTBOX_KEY) as OutboxItem[]).filter(
+    (item) => item && typeof item === "object" && typeof item.op_key === "string" && typeof item.type === "string",
+  );
+}
+
+function writeOutbox(queue: OutboxItem[]): OutboxItem[] {
+  writeJson(OUTBOX_KEY, queue);
+  emitStatus();
+  return queue;
+}
+
+export function isOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine;
+}
+
+export function readSyncStatus(): SyncStatus {
+  return {
+    online: isOnline(),
+    pending: pendingCount(readOutbox()),
+  };
+}
+
+export function emitStatus(): void {
+  emitEvent(SYNC_STATUS_EVENT);
+}
+
+export function subscribeSyncStatus(onChange: () => void): () => void {
+  const stopLocal = subscribeEvent(SYNC_STATUS_EVENT, onChange);
+  if (typeof window === "undefined") {
+    return stopLocal;
+  }
+  const kick = () => {
+    emitStatus();
+    onChange();
+  };
+  window.addEventListener("online", kick);
+  window.addEventListener("offline", kick);
+  return () => {
+    stopLocal();
+    window.removeEventListener("online", kick);
+    window.removeEventListener("offline", kick);
+  };
+}
+
+export function pendingOf(type: SyncOpType): OutboxItem[] {
+  return readOutbox().filter((item) => item.type === type);
+}
+
+export function importOutboxItems(items: OutboxItem[]): void {
+  let queue = readOutbox();
+  for (const item of items) {
+    if (!item?.op_key || !item.type) {
+      continue;
+    }
+    queue = coalesceOutbox(queue, item);
+  }
+  writeOutbox(queue);
+}
+
+export function enqueueOp(input: {
+  type: SyncOpType;
+  payload: unknown;
+  op_key?: string;
+  entity_id?: string;
+}): string {
+  const op_key = input.op_key?.trim() || crypto.randomUUID();
+  const item: OutboxItem = {
+    op_key,
+    device_id: deviceId(),
+    type: input.type,
+    entity_id: input.entity_id?.trim() || op_key,
+    payload: input.payload,
+    created_at: new Date().toISOString(),
+    attempts: 0,
+    last_error: null,
+    next_retry_at: 0,
+  };
+  writeOutbox(coalesceOutbox(readOutbox(), item));
+  void flushOutbox();
+  return op_key;
+}
+
+async function recordSyncOp(item: OutboxItem): Promise<void> {
+  await callRpc("cafe_record_sync_op", [
+    {
+      p_op_key: item.op_key,
+      p_idempotency_key: item.op_key,
+      p_device_id: item.device_id,
+      p_type: item.type,
+      p_created_at: item.created_at,
+    },
+    {
+      p_payload: {
+        op_key: item.op_key,
+        idempotency_key: item.op_key,
+        device_id: item.device_id,
+        type: item.type,
+        created_at: item.created_at,
+      },
+    },
+  ]);
+}
+
+export async function flushOutbox(): Promise<void> {
+  if (flushing || typeof window === "undefined" || !isOnline()) {
+    emitStatus();
+    return;
+  }
+  flushing = true;
+  try {
+    let queue = readOutbox();
+    while (queue.length > 0) {
+      const head = dueOutboxHead(queue, Date.now());
+      if (!head) {
+        break;
+      }
+      const handler = handlers.get(head.type);
+      if (!handler) {
+        queue = queue.slice(1);
+        writeOutbox(queue);
+        continue;
+      }
+      const result = await handler(head.payload, head);
+      if (result.ok) {
+        void recordSyncOp(head);
+        queue = queue.slice(1);
+        writeOutbox(queue);
+        continue;
+      }
+      const attempts = head.attempts + 1;
+      queue = [
+        {
+          ...head,
+          attempts,
+          last_error: result.error,
+          next_retry_at: Date.now() + nextBackoffMs(attempts - 1),
+        },
+        ...queue.slice(1),
+      ];
+      writeOutbox(queue);
+      break;
+    }
+  } finally {
+    flushing = false;
+    emitStatus();
+  }
+}
+
+function subscribeRealtime(): () => void {
+  const client = createCafeClient();
+  if (!client) {
+    return () => undefined;
+  }
+  const channel = client.channel(`cafe_live_${deviceId()}`);
+  for (const table of SYNC_TABLES) {
+    channel.on("postgres_changes", { event: "*", schema: "public", table }, () => {
+      tableHandler?.(table);
+    });
+  }
+  channel.subscribe();
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
+export async function startSyncEngine(hooks: {
+  hydrate: () => Promise<void>;
+  onTableChange: TableChangeHandler;
+}): Promise<() => void> {
+  if (typeof window === "undefined") {
+    return () => undefined;
+  }
+  if (started) {
+    tableHandler = hooks.onTableChange;
+    void hooks.hydrate();
+    void flushOutbox();
+    return () => undefined;
+  }
+  started = true;
+  tableHandler = hooks.onTableChange;
+  await restorePersistentStore();
+  const kick = () => {
+    void flushOutbox();
+  };
+  window.addEventListener("online", kick);
+  document.addEventListener("visibilitychange", kick);
+  const timer = window.setInterval(kick, 12000);
+  const stopRealtime = subscribeRealtime();
+  await hooks.hydrate();
+  kick();
+  return () => {
+    started = false;
+    tableHandler = null;
+    window.removeEventListener("online", kick);
+    document.removeEventListener("visibilitychange", kick);
+    window.clearInterval(timer);
+    stopRealtime();
+  };
+}

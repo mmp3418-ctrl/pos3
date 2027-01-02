@@ -9,6 +9,10 @@
   --color-muted: #52525b;
   --color-line: #e4e4e7;
   --color-accent: #27272a;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #991b1b;
+  --color-danger-soft: #fef2f2;
 }
 
 html,
@@ -30,5 +34,23 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+}
+
+@media print {
+  .app-shell header,
+  .app-shell nav,
+  .no-print {
+    display: none !important;
+  }
+  .app-shell {
+    background: white !important;
+    color: black !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .app-shell main {
+    background: white !important;
+    overflow: visible !important;
   }
 }

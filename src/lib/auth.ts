@@ -145,7 +145,7 @@ async function callRpc(
   return { data: null, error: lastError };
 }
 
-async function upsertLocalUser(username: string, password: string): Promise<void> {
+export async function upsertLocalCredential(username: string, password: string): Promise<void> {
   const hash = await hashPassword(password);
   const users = readUsers().filter((user) => user.username !== username);
   users.push({ username, password_hash: hash });
@@ -171,7 +171,7 @@ export async function login(usernameInput: string, password: string): Promise<Au
   ]);
   const accepted = remote.error ? null : rpcAccepted(remote.data);
   if (accepted) {
-    await upsertLocalUser(accepted, password);
+    await upsertLocalCredential(accepted, password);
     writeSession({ username: accepted });
     return { ok: true, username: accepted };
   }
@@ -220,7 +220,7 @@ export async function updatePassword(
       new_password: nextPassword,
     },
   ]);
-  await upsertLocalUser(username, nextPassword);
+  await upsertLocalCredential(username, nextPassword);
   return { ok: true, username };
 }
 
