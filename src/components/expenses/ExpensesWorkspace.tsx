@@ -18,6 +18,7 @@ import {
   type ExpensePayment,
 } from "@/lib/expenses";
 import { formatLyd, toMinor } from "@/lib/money";
+import { syncFailureText } from "@/lib/sync-logic";
 import { useShell } from "@/components/shell/ShellContext";
 
 const field = "min-h-11 rounded-xl border border-line bg-white px-3 text-ink disabled:opacity-60";
@@ -46,7 +47,7 @@ export function ExpensesWorkspace() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت") || toast.includes("الانتظار") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -87,7 +88,7 @@ export function ExpensesWorkspace() {
     setPending(true);
     setError(null);
     try {
-      saveExpenseLocally({
+      const result = await saveExpenseLocally({
         id: editing?.id,
         title: title.trim(),
         category,
@@ -98,7 +99,7 @@ export function ExpensesWorkspace() {
       });
       fill(null);
       setRows(readExpenses());
-      setToast("تم حفظ المصروف.");
+      setToast(result.synced ? "تم حفظ المصروف." : syncFailureText(result.error));
     } finally {
       setPending(false);
     }
@@ -226,10 +227,12 @@ export function ExpensesWorkspace() {
           confirmLabel="حذف"
           onClose={() => setDeleting(null)}
           onConfirm={() => {
-            setRows(deleteExpenseLocally(deleting.id));
-            if (editing?.id === deleting.id) fill(null);
-            setDeleting(null);
-            setToast("تم حذف المصروف.");
+            void deleteExpenseLocally(deleting.id).then((result) => {
+              setRows(result.rows);
+              if (editing?.id === deleting.id) fill(null);
+              setDeleting(null);
+              setToast(result.synced ? "تم حذف المصروف." : syncFailureText(result.error));
+            });
           }}
         />
       ) : null}

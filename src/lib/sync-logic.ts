@@ -94,8 +94,14 @@ export function pickRemoteOrCache<T>(
   if (result.rows === null || result.missing) {
     return cached;
   }
-  const remote = result.rows.map(mapRow).filter((row): row is T => Boolean(row));
-  return keepCacheIfRemoteEmpty(remote, cached);
+  return result.rows.map(mapRow).filter((row): row is T => Boolean(row));
+}
+
+export function syncFailureText(error: string | null, online = true): string {
+  if (!online || error === "offline") {
+    return "لا يوجد اتصال. حُفظت العملية في قائمة الانتظار.";
+  }
+  return `تعذرت المزامنة: ${error?.trim() || "رفض الخادم العملية"}`;
 }
 
 export function coalesceOutbox(queue: OutboxItem[], incoming: OutboxItem): OutboxItem[] {

@@ -9,6 +9,7 @@ import { ProductTable } from "@/components/products/ProductTable";
 import { fetchProducts, readCachedProducts, subscribeProducts } from "@/lib/catalog";
 import type { CafeProduct } from "@/lib/pos/types";
 import { deleteProductLocally, saveProductLocally } from "@/lib/products";
+import { syncFailureText } from "@/lib/sync-logic";
 import { useShell } from "@/components/shell/ShellContext";
 
 export function ProductsWorkspace() {
@@ -48,7 +49,7 @@ export function ProductsWorkspace() {
     if (!toast) {
       return;
     }
-    const timer = window.setTimeout(() => setToast(null), 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت") || toast.includes("الانتظار") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -64,9 +65,10 @@ export function ProductsWorkspace() {
     }
     setPending(true);
     try {
-      setProducts(saveProductLocally(value));
+      const result = await saveProductLocally(value);
+      setProducts(result.products);
       setEditing(null);
-      setToast(value.id ? "تم حفظ التعديلات." : "تم إضافة المنتج.");
+      setToast(result.synced ? (value.id ? "تم حفظ التعديلات." : "تم إضافة المنتج.") : syncFailureText(result.error));
     } finally {
       setPending(false);
     }
@@ -78,12 +80,13 @@ export function ProductsWorkspace() {
     }
     setPending(true);
     try {
-      setProducts(deleteProductLocally(deleting.id));
+      const result = await deleteProductLocally(deleting.id);
+      setProducts(result.products);
       if (editing?.id === deleting.id) {
         setEditing(null);
       }
       setDeleting(null);
-      setToast("تم حذف المنتج.");
+      setToast(result.synced ? "تم حذف المنتج." : syncFailureText(result.error));
     } finally {
       setPending(false);
     }

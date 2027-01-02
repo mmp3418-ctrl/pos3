@@ -15,6 +15,7 @@ import { addProduct, removeItem, setQty } from "@/lib/pos/cart";
 import { decrementStock } from "@/lib/pos/product-fields";
 import type { CafeProduct, CartItem, PaymentMethod, SalePayload } from "@/lib/pos/types";
 import { printSaleReceipt } from "@/lib/print";
+import { syncFailureText } from "@/lib/sync-logic";
 import { buildSale, commitSale } from "@/lib/sales";
 import { readSettings } from "@/lib/settings";
 
@@ -71,7 +72,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     if (!toast) {
       return;
     }
-    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت المزامنة") ? 6000 : 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت") || toast.includes("الانتظار") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -80,10 +81,15 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
       return;
     }
     let cancelled = false;
+    const settings = readSettings();
+    if (!settings.auto_print || settings.print_mode === "disabled") {
+      setPrintSale(null);
+      return;
+    }
     const timer = window.setTimeout(() => {
       void printSaleReceipt({
         sale: printSale,
-        settings: readSettings(),
+        settings,
         node: printRef.current,
       }).then((result) => {
         if (cancelled) {
@@ -131,7 +137,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
       setToast("تم تسجيل الفاتورة بنجاح");
     } else {
       console.error("[pos] cafe_create_sale", result.error, payload);
-      setToast(`حُفظت الفاتورة محلياً وتعذرت المزامنة: ${result.error}`);
+      setToast(syncFailureText(result.error));
     }
     setPending(false);
   }
@@ -179,7 +185,7 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 pb-[calc(15rem+env(safe-area-inset-bottom,0px))] lg:flex-row lg:pb-0">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden pb-[calc(15rem+env(safe-area-inset-bottom,0px))] lg:flex-row lg:pb-0">
       <ProductGrid
         products={visible}
         categories={categories}

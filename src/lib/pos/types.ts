@@ -16,10 +16,15 @@ export type CartItem = {
 
 export type PaymentMethod = "cash" | "card" | "bank_transfer" | "split";
 
+export type SaleStatus = "completed" | "refunded";
+
 export type SalePayload = {
+  id?: string;
+  invoice_number?: number | null;
   idempotency_key: string;
   cashier: string;
   created_at: string;
+  status?: SaleStatus;
   items: Array<{
     product_id: string;
     name: string;

@@ -1,5 +1,6 @@
 "use client";
 
+import { invoiceCode } from "@/lib/dashboard";
 import { formatDateTime } from "@/lib/dates";
 import { formatLyd, toMinor } from "@/lib/money";
 import { PAYMENT_LABELS } from "@/lib/reports";
@@ -9,9 +10,11 @@ import type { SalePayload } from "@/lib/pos/types";
 
 export function sampleSale(cashier: string): SalePayload {
   return {
+    invoice_number: 12,
     idempotency_key: "preview",
     cashier,
     created_at: new Date().toISOString(),
+    status: "completed",
     items: [
       { product_id: "1", name: "لاتيه", qty: 1, unit_price: "6.500", line_total: "6.500" },
       { product_id: "2", name: "كيك", qty: 1, unit_price: "4.000", line_total: "4.000" },
@@ -34,61 +37,115 @@ export function ReceiptPreview({
   sale: SalePayload;
 }) {
   const width = receiptWidthPx(settings);
+  const discount = toMinor(sale.discount) ?? 0;
+  const invoice = sale.invoice_number ?? invoiceCode(sale.idempotency_key);
   return (
     <article
-      className="receipt-preview rounded-xl border border-line bg-white p-4 text-ink"
-      style={{ width, maxWidth: "100%" }}
+      className="receipt-preview bg-white text-ink"
+      data-paper={settings.paper_width}
+      style={{
+        width,
+        maxWidth: "100%",
+        padding: "10px 8px",
+        fontFamily: "inherit",
+      }}
     >
       <header className="text-center">
-        <p className="text-base font-semibold">{settings.business_name}</p>
-        {settings.header_text ? <p className="mt-1 text-xs text-muted">{settings.header_text}</p> : null}
-        {settings.show_address ? <p className="mt-1 text-xs text-muted">{settings.address}</p> : null}
+        <p className="text-lg font-bold leading-6">{settings.business_name || "كافيه 7070"}</p>
+        <p className="mt-0.5 text-sm font-semibold">{settings.address || "ورشفانة"}</p>
         {settings.show_phone && settings.phone ? (
-          <p className="mt-1 text-xs tabular-nums text-muted">{settings.phone}</p>
+          <p className="mt-1 text-xs tabular-nums" dir="ltr">
+            {settings.phone}
+          </p>
         ) : null}
         {settings.show_tax && settings.tax_id ? (
-          <p className="mt-1 text-xs tabular-nums text-muted">الرقم الضريبي: {settings.tax_id}</p>
+          <p className="mt-0.5 text-xs tabular-nums">س.ت {settings.tax_id}</p>
         ) : null}
       </header>
-      <p className="mt-3 text-xs text-muted">
-        {formatDateTime(sale.created_at)}
-      </p>
-      {settings.show_cashier ? <p className="text-xs text-muted">الكاشير: {sale.cashier}</p> : null}
-      <ul className="mt-3 divide-y divide-zinc-100 text-xs">
-        {sale.items.map((item) => (
-          <li key={`${item.product_id}-${item.name}`} className="flex justify-between gap-2 py-1.5">
-            <span>
-              {item.name} × {item.qty}
-            </span>
-            <span className="tabular-nums">{formatLyd(toMinor(item.line_total) ?? 0)}</span>
-          </li>
-        ))}
-      </ul>
-      <dl className="mt-3 space-y-1 text-xs">
+      <div className="my-2 border-t border-dashed border-zinc-400" />
+      <dl className="space-y-0.5 text-xs">
+        <div className="flex justify-between gap-2">
+          <dt>رقم الفاتورة</dt>
+          <dd className="tabular-nums font-semibold">{invoice}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt>التاريخ</dt>
+          <dd className="tabular-nums">{formatDateTime(sale.created_at)}</dd>
+        </div>
+        {settings.show_cashier ? (
+          <div className="flex justify-between gap-2">
+            <dt>الكاشير</dt>
+            <dd>{sale.cashier}</dd>
+          </div>
+        ) : null}
+        <div className="flex justify-between gap-2">
+          <dt>الدفع</dt>
+          <dd className="rounded-full border border-zinc-300 px-2 py-0.5 font-medium">
+            {PAYMENT_LABELS[sale.payment_method]}
+          </dd>
+        </div>
+      </dl>
+      <div className="my-2 border-t border-dashed border-zinc-400" />
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-muted">
+            <th className="py-1 text-start font-medium">الصنف</th>
+            <th className="py-1 text-center font-medium">الكمية</th>
+            <th className="py-1 text-end font-medium">الإجمالي</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sale.items.map((item) => (
+            <tr key={`${item.product_id}-${item.name}`}>
+              <td className="py-1 text-start">
+                <span className="block font-medium">{item.name}</span>
+                <span className="tabular-nums text-muted">
+                  {item.qty} × {item.unit_price}
+                </span>
+              </td>
+              <td className="py-1 text-center tabular-nums">{item.qty}</td>
+              <td className="py-1 text-end tabular-nums">{formatLyd(toMinor(item.line_total) ?? 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="my-2 border-t border-dashed border-zinc-400" />
+      <dl className="space-y-1 text-xs">
         <div className="flex justify-between gap-2">
           <dt>المجموع</dt>
           <dd className="tabular-nums">{formatLyd(toMinor(sale.subtotal) ?? 0)}</dd>
         </div>
-        <div className="flex justify-between gap-2">
-          <dt>الخصم</dt>
-          <dd className="tabular-nums">{formatLyd(toMinor(sale.discount) ?? 0)}</dd>
-        </div>
-        <div className="flex justify-between gap-2 text-sm font-semibold">
-          <dt>الإجمالي</dt>
+        {discount > 0 ? (
+          <div className="flex justify-between gap-2">
+            <dt>الخصم</dt>
+            <dd className="tabular-nums">{formatLyd(discount)}</dd>
+          </div>
+        ) : null}
+        <div className="flex justify-between gap-2 text-sm font-bold">
+          <dt>الصافي</dt>
           <dd className="tabular-nums">
             {formatLyd(toMinor(sale.total) ?? 0).replace("د.ل", settings.currency)}
           </dd>
         </div>
       </dl>
-      {settings.show_payment_breakdown ? (
-        <ul className="mt-3 space-y-1 text-xs text-muted">
-          <li>طريقة الدفع: {PAYMENT_LABELS[sale.payment_method]}</li>
-          <li>نقداً: {formatLyd(toMinor(sale.cash_amount) ?? 0)}</li>
-          <li>بطاقة: {formatLyd(toMinor(sale.card_amount) ?? 0)}</li>
-          <li>تحويل: {formatLyd(toMinor(sale.bank_transfer_amount) ?? 0)}</li>
+      {settings.show_payment_breakdown && sale.payment_method === "split" ? (
+        <ul className="mt-2 space-y-0.5 text-xs">
+          <li className="flex justify-between gap-2">
+            <span>نقداً</span>
+            <span className="tabular-nums">{formatLyd(toMinor(sale.cash_amount) ?? 0)}</span>
+          </li>
+          <li className="flex justify-between gap-2">
+            <span>بطاقة</span>
+            <span className="tabular-nums">{formatLyd(toMinor(sale.card_amount) ?? 0)}</span>
+          </li>
+          <li className="flex justify-between gap-2">
+            <span>تحويل مصرفي</span>
+            <span className="tabular-nums">{formatLyd(toMinor(sale.bank_transfer_amount) ?? 0)}</span>
+          </li>
         </ul>
       ) : null}
-      {settings.footer_text ? <p className="mt-4 text-center text-xs text-muted">{settings.footer_text}</p> : null}
+      <div className="my-2 border-t border-dashed border-zinc-400" />
+      <p className="text-center text-xs font-medium">{settings.footer_text || "شكراً لزيارتكم"}</p>
     </article>
   );
 }

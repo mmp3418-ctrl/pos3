@@ -23,6 +23,7 @@ import type { SalePayload } from "@/lib/pos/types";
 import { printSaleReceipt } from "@/lib/print";
 import { fetchPurchases, subscribePurchases } from "@/lib/purchases";
 import { PAYMENT_LABELS } from "@/lib/reports";
+import { openSales } from "@/lib/return-rpc";
 import { fetchReturns, readReturns, subscribeReturns } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
 import { readSettings } from "@/lib/settings";
@@ -89,8 +90,8 @@ export function DashboardWorkspace() {
   }, [printSale]);
 
   const previous = previousRange(range.from, range.to);
-  const sales = readSales();
   const returns = readReturns();
+  const sales = openSales(readSales(), returns);
   const expenses = readExpenses();
   const current = periodSnapshot(sales, returns, expenses, range.from, range.to);
   const prior = periodSnapshot(sales, returns, expenses, previous.from, previous.to);

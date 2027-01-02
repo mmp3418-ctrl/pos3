@@ -10,13 +10,19 @@ export function receiptWidthPx(settings: CafeSettings): number {
 }
 
 export function resolvePrintMode(settings: Pick<CafeSettings, "print_mode" | "silent_print">): PrintMode {
-  if (settings.print_mode === "iframe") {
-    return "iframe";
+  if (settings.print_mode === "disabled") {
+    return "disabled";
   }
-  if (settings.print_mode === "silent_print") {
-    return "silent_print";
+  if (settings.print_mode === "network_escpos") {
+    return "network_escpos";
   }
-  return settings.silent_print ? "silent_print" : "iframe";
+  if (settings.print_mode === "browser_silent_iframe") {
+    return "browser_silent_iframe";
+  }
+  if (settings.print_mode === "silent_bridge") {
+    return "silent_bridge";
+  }
+  return settings.silent_print ? "silent_bridge" : "browser_silent_iframe";
 }
 
 export function normalizeBridgeUrl(raw: string | null | undefined): string {
@@ -38,7 +44,22 @@ export function printEndpoint(raw: string | null | undefined): string {
   return /\/print$/i.test(url) ? url : `${url}/print`;
 }
 
-export function printNode(node: HTMLElement, _silent = true): void {
+export function healthEndpoint(raw: string | null | undefined): string {
+  const url = normalizeBridgeUrl(raw).replace(/\/print$/i, "");
+  return `${url}/health`;
+}
+
+export function printPageCss(paper: CafeSettings["paper_width"]): string {
+  const width = paper === "58mm" ? "58mm" : "80mm";
+  return `
+    @page { size: ${width} auto; margin: 0; }
+    html, body { margin: 0; padding: 0; background: #fff; color: #111; }
+    * { box-sizing: border-box; }
+    .receipt-preview { width: ${width}; max-width: ${width}; margin: 0 auto; padding: 4mm 3mm; }
+  `;
+}
+
+export function printNode(node: HTMLElement, paper: CafeSettings["paper_width"] = "80mm"): void {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.style.position = "fixed";
@@ -55,10 +76,7 @@ export function printNode(node: HTMLElement, _silent = true): void {
   }
   doc.open();
   doc.write(`<!doctype html><html lang="ar" dir="rtl"><head><title>طباعة</title>
-    <style>
-      body { margin: 0; font-family: inherit; color: #18181b; }
-      * { box-sizing: border-box; }
-    </style>
+    <style>${printPageCss(paper)}</style>
   </head><body>${node.innerHTML}</body></html>`);
   doc.close();
   const run = () => {
@@ -84,25 +102,74 @@ export async function postPrintBridge(
       signal: controller.signal,
     });
     return response.ok;
-  } catch {
+  } catch (caught) {
+    console.error("[print-bridge]", caught instanceof Error ? caught.message : "offline");
     return false;
   } finally {
     window.clearTimeout(timer);
   }
 }
 
-export async function printSaleReceipt(input: {
+export async function testPrinterConnection(
+  settings: CafeSettings,
+  timeoutMs = 1500,
+): Promise<{ ok: boolean; latency_ms: number | null; message: string }> {
+  const mode = resolvePrintMode(settings);
+  if (mode === "disabled") {
+    return { ok: true, latency_ms: null, message: "الطباعة التلقائية متوقفة." };
+  }
+  if (mode === "browser_silent_iframe") {
+    return { ok: true, latency_ms: null, message: "الطباعة عبر إطار المتصفح جاهزة." };
+  }
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(healthEndpoint(settings.print_bridge_url), {
+      method: "GET",
+      signal: controller.signal,
+    });
+    const latency_ms = Date.now() - started;
+    if (!response.ok) {
+      return { ok: false, latency_ms, message: `الوكيل رد بالحالة ${response.status}` };
+    }
+    if (mode === "network_escpos") {
+      return {
+        ok: true,
+        latency_ms,
+        message: `الوكيل متصل خلال ${latency_ms} مللي ثانية. الطابعة ${settings.printer_host}:${settings.printer_port}`,
+      };
+    }
+    return { ok: true, latency_ms, message: `الوكيل متصل خلال ${latency_ms} مللي ثانية.` };
+  } catch (caught) {
+    const latency_ms = Date.now() - started;
+    const raw = caught instanceof Error ? caught.message : "تعذر الوصول";
+    const reason = /abort|timeout/i.test(raw) ? "انتهت مهلة الاتصال" : raw;
+    return { ok: false, latency_ms, message: `فشل الاتصال خلال ${latency_ms} مللي ثانية: ${reason}` };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function printOnce(input: {
   sale: SalePayload;
   settings: CafeSettings;
   node?: HTMLElement | null;
 }): Promise<{ ok: boolean; notice: string | null }> {
   const mode = resolvePrintMode(input.settings);
-  if (mode === "silent_print") {
+  if (mode === "disabled") {
+    return { ok: true, notice: null };
+  }
+  if (mode === "silent_bridge" || mode === "network_escpos") {
     const raw = buildEscPos(input.sale, input.settings);
     const ok = await postPrintBridge(input.settings.print_bridge_url, {
       type: "escpos",
       encoding: "utf-8",
       paper_width: input.settings.paper_width,
+      copies: input.settings.print_copies,
+      auto_cut: input.settings.auto_cut,
+      printer_host: mode === "network_escpos" ? input.settings.printer_host : undefined,
+      printer_port: mode === "network_escpos" ? input.settings.printer_port : undefined,
       text: receiptText(input.sale, input.settings),
       raw_base64: bytesToBase64(raw),
       open_drawer: input.settings.cash_drawer && input.sale.payment_method !== "card",
@@ -110,8 +177,24 @@ export async function printSaleReceipt(input: {
     return ok ? { ok: true, notice: null } : { ok: false, notice: PRINT_BRIDGE_NOTICE };
   }
   if (input.node instanceof HTMLElement) {
-    printNode(input.node, true);
+    printNode(input.node, input.settings.paper_width);
     return { ok: true, notice: null };
   }
   return { ok: false, notice: null };
+}
+
+export async function printSaleReceipt(input: {
+  sale: SalePayload;
+  settings: CafeSettings;
+  node?: HTMLElement | null;
+}): Promise<{ ok: boolean; notice: string | null }> {
+  const copies = input.settings.print_copies;
+  let last: { ok: boolean; notice: string | null } = { ok: true, notice: null };
+  for (let index = 0; index < copies; index += 1) {
+    last = await printOnce(input);
+    if (!last.ok) {
+      return last;
+    }
+  }
+  return last;
 }

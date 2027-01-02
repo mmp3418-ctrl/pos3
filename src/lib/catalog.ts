@@ -160,11 +160,6 @@ export async function fetchProducts(): Promise<CafeProduct[]> {
     return merged;
   }
   const remote = result.rows.map(mapProduct).filter((row): row is CafeProduct => Boolean(row));
-  if (remote.length === 0 && cached.length > 0) {
-    const merged = overlayProductOutbox(cached);
-    writeCachedProducts(merged, true);
-    return merged;
-  }
   const merged = overlayPendingInventory(overlayProductOutbox(remote));
   writeCachedProducts(merged, true);
   return merged;

@@ -4,11 +4,13 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { Toast } from "@/components/pos/Toast";
 import { Modal } from "@/components/ui/Modal";
+import { invoiceCode } from "@/lib/dashboard";
 import { formatDateTime } from "@/lib/dates";
 import { formatLyd, toMinor } from "@/lib/money";
 import { parseStock } from "@/lib/pos/product-fields";
 import type { SalePayload } from "@/lib/pos/types";
 import { PAYMENT_LABELS } from "@/lib/reports";
+import { openSales } from "@/lib/return-rpc";
 import {
   fetchReturns,
   readReturns,
@@ -18,10 +20,12 @@ import {
   type ReturnPayload,
 } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
+import { syncFailureText } from "@/lib/sync-logic";
 import { useShell } from "@/components/shell/ShellContext";
 
 export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
   const { search } = useShell();
+  const [tab, setTab] = useState<"sales" | "returns">("sales");
   const [sales, setSales] = useState<SalePayload[]>(() => readSales());
   const [returns, setReturns] = useState<ReturnPayload[]>(() => readReturns());
   const [details, setDetails] = useState<SalePayload | null>(null);
@@ -45,20 +49,33 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت") || toast.includes("الانتظار") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const visible = useMemo(() => {
+  const visibleSales = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return sales.filter(
+    return openSales(sales, returns).filter(
       (sale) =>
         !needle ||
         sale.cashier.toLowerCase().includes(needle) ||
         sale.idempotency_key.toLowerCase().includes(needle) ||
+        String(sale.invoice_number ?? "").includes(needle) ||
         sale.items.some((item) => item.name.toLowerCase().includes(needle)),
     );
-  }, [search, sales]);
+  }, [returns, sales, search]);
+
+  const visibleReturns = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return returns.filter(
+      (row) =>
+        !needle ||
+        row.cashier.toLowerCase().includes(needle) ||
+        row.sale_id.toLowerCase().includes(needle) ||
+        String(row.invoice_number ?? "").includes(needle) ||
+        row.items.some((item) => item.name.toLowerCase().includes(needle)),
+    );
+  }, [returns, search]);
 
   function openReturn(sale: SalePayload) {
     setReturning(sale);
@@ -70,19 +87,18 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
   async function submitReturn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!returning || pending) return;
-    const items = returning.items
-      .map((item) => {
-        const qty = parseStock(qtys[item.product_id] ?? "") ?? 0;
-        const remaining = remainingReturnQty(returning, item.product_id);
-        if (qty <= 0) return null;
-        if (qty > remaining) return "overflow";
-        return {
-          product_id: item.product_id,
-          name: item.name,
-          qty,
-          unit_price_minor: toMinor(item.unit_price) ?? 0,
-        };
-      });
+    const items = returning.items.map((item) => {
+      const qty = parseStock(qtys[item.product_id] ?? "") ?? 0;
+      const remaining = remainingReturnQty(returning, item.product_id);
+      if (qty <= 0) return null;
+      if (qty > remaining) return "overflow";
+      return {
+        product_id: item.product_id,
+        name: item.name,
+        qty,
+        unit_price_minor: toMinor(item.unit_price) ?? 0,
+      };
+    });
     if (items.includes("overflow")) {
       setError("لا يمكن إرجاع كمية أكبر من المتبقي.");
       return;
@@ -94,10 +110,12 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
     }
     setPending(true);
     try {
-      saveReturnLocally({ sale: returning, cashier, reason, items: parsed });
+      const result = await saveReturnLocally({ sale: returning, cashier, reason, items: parsed });
+      setSales(readSales());
       setReturns(readReturns());
       setReturning(null);
-      setToast("تم تسجيل المرتجع.");
+      setTab("returns");
+      setToast(result.synced ? "تم نقل الفاتورة إلى المرتجعات." : syncFailureText(result.error));
     } finally {
       setPending(false);
     }
@@ -105,84 +123,115 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-hidden">
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
-        <div className="border-b border-line px-5 py-4">
-          <h2 className="text-base font-semibold">المبيعات</h2>
-        </div>
-        {visible.length === 0 ? (
-          <p className="px-5 py-12 text-center text-sm text-muted">لا توجد فواتير مبيعات.</p>
-        ) : (
-          <div className="min-h-0 flex-1 overflow-auto">
-            <ul className="divide-y divide-zinc-100 md:hidden">
-              {visible.map((sale) => (
-                <li key={sale.idempotency_key} className="px-5 py-3">
-                  <p className="font-medium">{formatDateTime(sale.created_at)}</p>
-                  <p className="mt-1 text-sm text-muted">
-                    {sale.cashier} · {PAYMENT_LABELS[sale.payment_method]}
-                  </p>
-                  <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
-                      عرض
-                    </button>
-                    <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
-                      مرتجع
-                    </button>
-                  </div>
+      <nav aria-label="المبيعات والمرتجعات" className="flex flex-wrap gap-2">
+        {(
+          [
+            ["sales", "المبيعات"],
+            ["returns", "المرتجعات"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={tab === id ? "page" : undefined}
+            onClick={() => setTab(id)}
+            className={`min-h-11 rounded-full px-4 text-sm font-medium ${
+              tab === id ? "bg-accent text-white" : "border border-line bg-card"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {tab === "sales" ? (
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
+          <div className="border-b border-line px-4 py-4 sm:px-5">
+            <h2 className="text-base font-semibold">المبيعات</h2>
+          </div>
+          {visibleSales.length === 0 ? (
+            <p className="px-5 py-12 text-center text-sm text-muted">لا توجد فواتير مبيعات.</p>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <ul className="divide-y divide-zinc-100 md:hidden">
+                {visibleSales.map((sale) => (
+                  <li key={sale.idempotency_key} className="px-4 py-3 sm:px-5">
+                    <p className="font-medium tabular-nums">
+                      {sale.invoice_number ?? invoiceCode(sale.idempotency_key)}
+                    </p>
+                    <p className="mt-1 text-sm text-muted">{formatDateTime(sale.created_at)}</p>
+                    <p className="mt-1 text-sm text-muted">
+                      {sale.cashier} · {PAYMENT_LABELS[sale.payment_method]}
+                    </p>
+                    <p className="mt-1 text-sm font-semibold tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                        عرض
+                      </button>
+                      <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                        مرتجع
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <table className="hidden w-full text-sm md:table">
+                <thead>
+                  <tr className="border-b border-line text-start text-muted">
+                    <th className="px-5 py-2 font-medium">الفاتورة</th>
+                    <th className="px-5 py-2 font-medium">التاريخ</th>
+                    <th className="px-5 py-2 font-medium">الكاشير</th>
+                    <th className="px-5 py-2 font-medium">الدفع</th>
+                    <th className="px-5 py-2 font-medium">الإجمالي</th>
+                    <th className="px-5 py-2 font-medium">إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleSales.map((sale) => (
+                    <tr key={sale.idempotency_key} className="border-b border-zinc-100">
+                      <td className="px-5 py-3 tabular-nums">{sale.invoice_number ?? invoiceCode(sale.idempotency_key)}</td>
+                      <td className="px-5 py-3">{formatDateTime(sale.created_at)}</td>
+                      <td className="px-5 py-3">{sale.cashier}</td>
+                      <td className="px-5 py-3">{PAYMENT_LABELS[sale.payment_method]}</td>
+                      <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</td>
+                      <td className="px-5 py-3">
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                            عرض
+                          </button>
+                          <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
+                            مرتجع
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
+          <div className="border-b border-line px-4 py-4 sm:px-5">
+            <h2 className="text-base font-semibold">المرتجعات</h2>
+          </div>
+          {visibleReturns.length === 0 ? (
+            <p className="px-5 py-12 text-center text-sm text-muted">لا توجد مرتجعات بعد.</p>
+          ) : (
+            <ul className="min-h-0 flex-1 divide-y divide-zinc-100 overflow-auto text-sm">
+              {visibleReturns.map((row) => (
+                <li key={row.idempotency_key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                  <span>
+                    {row.invoice_number ? `فاتورة ${row.invoice_number}` : row.sale_id} — {formatDateTime(row.created_at)} —{" "}
+                    {row.items.map((item) => item.name).join("، ") || "مرتجع"}
+                  </span>
+                  <span className="tabular-nums font-medium">{formatLyd(toMinor(row.total) ?? 0)}</span>
                 </li>
               ))}
             </ul>
-            <table className="hidden w-full text-sm md:table">
-              <thead>
-                <tr className="border-b border-line text-start text-muted">
-                  <th className="px-5 py-2 font-medium">التاريخ</th>
-                  <th className="px-5 py-2 font-medium">الكاشير</th>
-                  <th className="px-5 py-2 font-medium">الدفع</th>
-                  <th className="px-5 py-2 font-medium">الإجمالي</th>
-                  <th className="px-5 py-2 font-medium">إجراءات</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((sale) => (
-                  <tr key={sale.idempotency_key} className="border-b border-zinc-100">
-                    <td className="px-5 py-3">{formatDateTime(sale.created_at)}</td>
-                    <td className="px-5 py-3">{sale.cashier}</td>
-                    <td className="px-5 py-3">{PAYMENT_LABELS[sale.payment_method]}</td>
-                    <td className="px-5 py-3 tabular-nums">{formatLyd(toMinor(sale.total) ?? 0)}</td>
-                    <td className="px-5 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => setDetails(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
-                          عرض
-                        </button>
-                        <button type="button" onClick={() => openReturn(sale)} className="min-h-11 rounded-xl border border-line px-3 font-medium">
-                          مرتجع
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-      <section className="rounded-2xl border border-line bg-card p-5">
-        <h2 className="text-base font-semibold">المرتجعات</h2>
-        {returns.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">لا توجد مرتجعات بعد.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-zinc-100 text-sm">
-            {returns.slice(0, 8).map((row) => (
-              <li key={row.idempotency_key} className="flex flex-wrap justify-between gap-3 py-2">
-                <span>
-                  {formatDateTime(row.created_at)} — {row.items.map((item) => item.name).join("، ")}
-                </span>
-                <span className="tabular-nums font-medium">{formatLyd(toMinor(row.total) ?? 0)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          )}
+        </section>
+      )}
       {details ? (
         <Modal title="تفاصيل الفاتورة" onClose={() => setDetails(null)}>
           <p className="text-sm text-muted">

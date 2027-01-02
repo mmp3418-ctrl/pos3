@@ -12,7 +12,7 @@ import {
 import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
 import { mergeByKey, pickRemoteOrCache } from "@/lib/sync-logic";
-import { enqueueOp, pendingOf } from "@/lib/syncEngine";
+import { commitOp, deviceId, pendingOf } from "@/lib/syncEngine";
 
 export const USERS_KEY = "cafe7070.users";
 export const USERS_CHANGED_EVENT = "cafe7070-users-changed";
@@ -95,19 +95,18 @@ export async function sendUser(
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
   const { user, password } = payload;
+  const op_key = meta?.op_key?.trim() || user.id;
+  const device_id = meta?.device_id?.trim() || deviceId();
   return callRpc("cafe_upsert_user", [
     {
-      p_id: user.id,
-      p_username: user.username,
-      p_full_name: user.full_name,
-      p_role: user.role,
-      p_active: user.active,
-      p_permissions: user.permissions,
-      p_password: password || "",
-      p_op_key: meta?.op_key,
-      p_device_id: meta?.device_id,
+      p_payload: {
+        ...user,
+        password: password || undefined,
+        idempotency_key: op_key,
+        op_key,
+        device_id,
+      },
     },
-    { p_payload: { ...user, password: password || undefined, op_key: meta?.op_key, device_id: meta?.device_id } },
   ]);
 }
 
@@ -132,7 +131,7 @@ export async function saveUser(
     permissions: PagePermissions;
     password?: string;
   },
-): Promise<{ ok: true; users: CafeUser[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; users: CafeUser[]; synced: boolean; error: string | null } | { ok: false; error: string }> {
   const username = normalizeUsername(input.username);
   if (!username) {
     return { ok: false, error: "اسم المستخدم مطلوب." };
@@ -161,13 +160,13 @@ export async function saveUser(
   if (input.password) {
     await upsertLocalCredential(username, input.password);
   }
-  enqueueOp({
+  const result = await commitOp({
     type: "user_upsert",
     payload: { user, password: input.password || undefined },
     op_key: crypto.randomUUID(),
     entity_id: user.id,
   });
-  return { ok: true, users: next };
+  return { ok: true, users: next, synced: result.synced, error: result.error };
 }
 
 export function subscribeUsers(onChange: () => void): () => void {

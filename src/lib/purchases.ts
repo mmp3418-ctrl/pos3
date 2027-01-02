@@ -5,7 +5,7 @@ import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
 import { readList, writeJson } from "@/lib/json-store";
 import { mergeByKey, pickRemoteOrCache } from "@/lib/sync-logic";
-import { enqueueOp, pendingOf } from "@/lib/syncEngine";
+import { commitOp, deviceId, pendingOf } from "@/lib/syncEngine";
 
 export const PURCHASES_KEY = "cafe7070.purchases";
 export const PURCHASES_OUTBOX_KEY = "cafe7070.purchases-outbox";
@@ -112,30 +112,23 @@ export async function sendPurchase(
   payload: PurchasePayload,
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
+  const op_key = meta?.op_key?.trim() || payload.idempotency_key;
+  const device_id = meta?.device_id?.trim() || deviceId();
+  if (!payload.idempotency_key.trim() || !payload.supplier_name.trim() || payload.items.length === 0) {
+    return { ok: false, error: "بيانات المشتريات غير مكتملة" };
+  }
   return callRpc("cafe_create_purchase", [
-    {
-      p_idempotency_key: payload.idempotency_key,
-      p_op_key: meta?.op_key ?? payload.idempotency_key,
-      p_device_id: meta?.device_id ?? "",
-      p_supplier_name: payload.supplier_name,
-      p_supplier_phone: payload.supplier_phone,
-      p_payment_status: payload.payment_status,
-      p_notes: payload.notes,
-      p_items: payload.items,
-      p_total: payload.total,
-      p_created_at: payload.created_at,
-    },
-    { p_payload: { ...payload, op_key: meta?.op_key, device_id: meta?.device_id } },
+    { p_payload: { ...payload, idempotency_key: payload.idempotency_key, op_key, device_id } },
   ]);
 }
 
-export function savePurchaseLocally(input: {
+export async function savePurchaseLocally(input: {
   supplier_name: string;
   supplier_phone: string;
   payment_status: PurchaseStatus;
   notes: string;
   items: Array<{ product_id: string; name: string; qty: number; unit_cost_minor: number }>;
-}): PurchasePayload {
+}): Promise<{ payload: PurchasePayload; synced: boolean; error: string | null }> {
   const items: PurchaseLine[] = input.items.map((item) => ({
     product_id: item.product_id,
     name: item.name,
@@ -156,13 +149,13 @@ export function savePurchaseLocally(input: {
   };
   writePurchases([payload, ...readPurchases()]);
   applyPurchaseToStock(payload);
-  enqueueOp({
+  const result = await commitOp({
     type: "purchase",
     payload,
     op_key: payload.idempotency_key,
     entity_id: payload.idempotency_key,
   });
-  return payload;
+  return { payload, synced: result.synced, error: result.error };
 }
 
 export async function fetchPurchases(): Promise<PurchasePayload[]> {

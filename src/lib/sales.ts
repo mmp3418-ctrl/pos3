@@ -5,8 +5,9 @@ import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
 import { readList, writeJson } from "@/lib/json-store";
 import { toSaleRpcPayload } from "@/lib/sale-rpc";
+import { isRefundedSale } from "@/lib/return-rpc";
 import { mergeByKey, pickRemoteOrCache } from "@/lib/sync-logic";
-import { deviceId, enqueueOp, flushOutbox, pendingOf, readOutbox } from "@/lib/syncEngine";
+import { commitOp, deviceId, pendingOf } from "@/lib/syncEngine";
 
 export const SALES_OUTBOX_KEY = "cafe7070.sales-outbox";
 export const SALES_LEDGER_KEY = "cafe7070.sales";
@@ -56,10 +57,14 @@ export function mapSale(row: unknown): SalePayload | null {
   if (!id) {
     return null;
   }
+  const invoiceNumber = Number(data.invoice_number);
   return {
+    id: String(data.id ?? "").trim() || undefined,
+    invoice_number: Number.isInteger(invoiceNumber) && invoiceNumber > 0 ? invoiceNumber : null,
     idempotency_key: id,
     cashier: String(data.cashier_username ?? data.cashier ?? ""),
     created_at: String(data.created_at ?? new Date().toISOString()),
+    status: data.status === "refunded" ? "refunded" : "completed",
     items,
     subtotal: fromMinor(toMinor(data.subtotal as string | number | undefined) ?? total),
     discount: fromMinor(toMinor(data.discount as string | number | undefined) ?? 0),
@@ -105,6 +110,7 @@ export function buildSale(input: {
   return {
     idempotency_key: crypto.randomUUID(),
     cashier: input.cashier,
+    status: "completed",
     created_at: new Date().toISOString(),
     items: input.items.map((item) => ({
       product_id: item.product_id,
@@ -128,6 +134,9 @@ export async function sendSale(
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
   const device_id = meta?.device_id?.trim() || deviceId();
+  if (!payload.idempotency_key.trim() || payload.items.length === 0) {
+    return { ok: false, error: "بيانات الفاتورة غير مكتملة" };
+  }
   const result = await callRpc("cafe_create_sale", [{ p_payload: toSaleRpcPayload(payload, device_id) }]);
   if (!result.ok) {
     console.error("[cafe_create_sale]", result.error, payload.idempotency_key);
@@ -137,25 +146,20 @@ export async function sendSale(
 
 export function enqueueSale(payload: SalePayload): void {
   recordSale(payload);
-  enqueueOp({
+}
+
+export async function commitSale(payload: SalePayload): Promise<{ synced: boolean; error: string | null }> {
+  recordSale(payload);
+  const result = await commitOp({
     type: "sale",
     payload,
     op_key: payload.idempotency_key,
     entity_id: payload.idempotency_key,
   });
-}
-
-export async function commitSale(payload: SalePayload): Promise<{ synced: boolean; error: string | null }> {
-  enqueueSale(payload);
-  await flushOutbox();
-  const pending = pendingOf("sale").some((item) => item.op_key === payload.idempotency_key);
-  if (!pending) {
-    return { synced: true, error: null };
+  if (!result.synced) {
+    console.error("[cafe_create_sale]", result.error, toSaleRpcPayload(payload, deviceId()));
   }
-  const queued = readOutbox().find((item) => item.op_key === payload.idempotency_key);
-  const error = queued?.last_error || "تعذر حفظ الفاتورة في الخادم";
-  console.error("[cafe_create_sale]", error, toSaleRpcPayload(payload, deviceId()));
-  return { synced: false, error };
+  return { synced: result.synced, error: result.error };
 }
 
 export async function fetchSales(): Promise<SalePayload[]> {
@@ -163,8 +167,35 @@ export async function fetchSales(): Promise<SalePayload[]> {
   const result = await fetchTable("cafe_sales");
   const remote = pickRemoteOrCache(result, cached, mapSale);
   const pending = pendingOf("sale").map((item) => mapSale(item.payload)).filter((sale): sale is SalePayload => Boolean(sale));
+  const refunded = new Set(
+    cached.filter((sale) => sale.status === "refunded").map((sale) => sale.idempotency_key),
+  );
+  const returns = readList("cafe7070.returns").map((row) => {
+    const data = asRecord(row);
+    const invoice = Number(data?.invoice_number);
+    return {
+      sale_id: String(data?.sale_id ?? ""),
+      invoice_number: Number.isInteger(invoice) && invoice > 0 ? invoice : null,
+    };
+  });
   return writeSales(
-    mergeByKey(remote, pending, (sale) => sale.idempotency_key).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    mergeByKey(remote, pending, (sale) => sale.idempotency_key)
+      .map((sale) =>
+        refunded.has(sale.idempotency_key) || sale.status === "refunded" || isRefundedSale(sale, returns)
+          ? { ...sale, status: "refunded" as const }
+          : sale,
+      )
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+  );
+}
+
+export function markSaleRefunded(sale: SalePayload): SalePayload[] {
+  return writeSales(
+    readSales().map((row) =>
+      row.idempotency_key === sale.idempotency_key || (sale.id && row.id === sale.id)
+        ? { ...row, status: "refunded" }
+        : row,
+    ),
   );
 }
 

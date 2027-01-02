@@ -3,14 +3,23 @@ import test from "node:test";
 
 const DEFAULT_PRINT_BRIDGE_URL = "http://127.0.0.1:9100";
 
-function resolvePrintMode(settings: { print_mode: "silent_print" | "iframe"; silent_print: boolean }) {
-  if (settings.print_mode === "iframe") {
-    return "iframe";
+function resolvePrintMode(settings: {
+  print_mode: "silent_bridge" | "network_escpos" | "browser_silent_iframe" | "disabled" | "silent_print" | "iframe";
+  silent_print: boolean;
+}) {
+  if (settings.print_mode === "disabled") {
+    return "disabled";
   }
-  if (settings.print_mode === "silent_print") {
-    return "silent_print";
+  if (settings.print_mode === "network_escpos") {
+    return "network_escpos";
   }
-  return settings.silent_print ? "silent_print" : "iframe";
+  if (settings.print_mode === "browser_silent_iframe" || settings.print_mode === "iframe") {
+    return "browser_silent_iframe";
+  }
+  if (settings.print_mode === "silent_bridge" || settings.print_mode === "silent_print") {
+    return "silent_bridge";
+  }
+  return settings.silent_print ? "silent_bridge" : "browser_silent_iframe";
 }
 
 function normalizeBridgeUrl(raw: string | null | undefined): string {
@@ -32,10 +41,17 @@ function printEndpoint(raw: string | null | undefined): string {
   return /\/print$/i.test(url) ? url : `${url}/print`;
 }
 
-test("print mode prefers silent_print unless iframe is selected", () => {
-  assert.equal(resolvePrintMode({ print_mode: "silent_print", silent_print: true }), "silent_print");
-  assert.equal(resolvePrintMode({ print_mode: "iframe", silent_print: true }), "iframe");
-  assert.equal(resolvePrintMode({ print_mode: "silent_print", silent_print: false }), "silent_print");
+function healthEndpoint(raw: string | null | undefined): string {
+  const url = normalizeBridgeUrl(raw).replace(/\/print$/i, "");
+  return `${url}/health`;
+}
+
+test("print modes include bridge, network, iframe, and disabled", () => {
+  assert.equal(resolvePrintMode({ print_mode: "silent_bridge", silent_print: true }), "silent_bridge");
+  assert.equal(resolvePrintMode({ print_mode: "silent_print", silent_print: true }), "silent_bridge");
+  assert.equal(resolvePrintMode({ print_mode: "iframe", silent_print: true }), "browser_silent_iframe");
+  assert.equal(resolvePrintMode({ print_mode: "network_escpos", silent_print: true }), "network_escpos");
+  assert.equal(resolvePrintMode({ print_mode: "disabled", silent_print: false }), "disabled");
 });
 
 test("bridge url stays on localhost http and rejects other protocols", () => {
@@ -45,6 +61,7 @@ test("bridge url stays on localhost http and rejects other protocols", () => {
   assert.equal(normalizeBridgeUrl("javascript:alert(1)"), DEFAULT_PRINT_BRIDGE_URL);
   assert.equal(printEndpoint("http://127.0.0.1:9100"), "http://127.0.0.1:9100/print");
   assert.equal(printEndpoint("http://127.0.0.1:9100/print"), "http://127.0.0.1:9100/print");
+  assert.equal(healthEndpoint("http://127.0.0.1:9100/print"), "http://127.0.0.1:9100/health");
 });
 
 test("escpos envelope starts with ESC @ and ends with a cut", () => {

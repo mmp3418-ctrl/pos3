@@ -8,6 +8,7 @@ import { fetchExpenses, readExpenses, subscribeExpenses } from "@/lib/expenses";
 import { formatLyd, formatLydSigned } from "@/lib/money";
 import { fetchPurchases, readPurchases, subscribePurchases } from "@/lib/purchases";
 import { buildKpis, PAYMENT_LABELS, paymentBreakdown, topSellingItems } from "@/lib/reports";
+import { openSales } from "@/lib/return-rpc";
 import { fetchReturns, readReturns, subscribeReturns } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
 
@@ -35,9 +36,12 @@ export function ReportsWorkspace() {
     () => buildKpis(readSales(), readReturns(), readPurchases(), readExpenses(), range.from, range.to),
     [range.from, range.to, tick],
   );
-  const payments = useMemo(() => paymentBreakdown(readSales(), range.from, range.to), [range.from, range.to, tick]);
+  const payments = useMemo(
+    () => paymentBreakdown(openSales(readSales(), readReturns()), range.from, range.to),
+    [range.from, range.to, tick],
+  );
   const topItems = useMemo(
-    () => topSellingItems(readSales(), readReturns(), range.from, range.to),
+    () => topSellingItems(openSales(readSales(), readReturns()), readReturns(), range.from, range.to),
     [range.from, range.to, tick],
   );
 

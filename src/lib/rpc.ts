@@ -9,6 +9,7 @@ export async function callRpc(
   name: string,
   shapes: Array<Record<string, unknown>>,
   timeoutMs = 8000,
+  quiet = false,
 ): Promise<{ ok: boolean; data: unknown; error: string | null }> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return { ok: false, data: null, error: "offline" };
@@ -26,20 +27,24 @@ export async function callRpc(
         return { ok: true, data, error: null };
       }
       last = failure || error?.message || "rpc";
-      if (isMissingRelation(last)) {
-        console.error(`[${name}]`, last);
-        return { ok: false, data: null, error: last };
-      }
       if (isMissingFunction(last)) {
         continue;
       }
+      if (!quiet) {
+        console.error(`[${name}]`, last);
+      }
+      return { ok: false, data, error: last };
     } catch (caught) {
       last = caught instanceof Error ? caught.message : "offline";
-      console.error(`[${name}]`, last);
+      if (!quiet) {
+        console.error(`[${name}]`, last);
+      }
       return { ok: false, data: null, error: /abort|timeout|fetch|network|failed/i.test(last) ? "offline" : last };
     }
   }
-  console.error(`[${name}]`, last);
+  if (!quiet) {
+    console.error(`[${name}]`, last);
+  }
   return { ok: false, data: null, error: last };
 }
 

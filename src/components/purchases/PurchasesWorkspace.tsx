@@ -18,6 +18,7 @@ import {
   type PurchaseStatus,
 } from "@/lib/purchases";
 import { PURCHASE_STATUS_LABELS } from "@/lib/reports";
+import { syncFailureText } from "@/lib/sync-logic";
 import { useShell } from "@/components/shell/ShellContext";
 
 type DraftLine = { product_id: string; qty: string; unit_cost: string };
@@ -52,7 +53,7 @@ export function PurchasesWorkspace() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت") || toast.includes("الانتظار") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -94,7 +95,7 @@ export function PurchasesWorkspace() {
     setPending(true);
     setError(null);
     try {
-      savePurchaseLocally({
+      const result = await savePurchaseLocally({
         supplier_name: supplier.trim(),
         supplier_phone: phone,
         payment_status: status,
@@ -107,7 +108,7 @@ export function PurchasesWorkspace() {
       setNotes("");
       setLines([{ product_id: "", qty: "1", unit_cost: "" }]);
       setRows(readPurchases());
-      setToast("تم تسجيل فاتورة المشتريات.");
+      setToast(result.synced ? "تم تسجيل فاتورة المشتريات." : syncFailureText(result.error));
     } finally {
       setPending(false);
     }

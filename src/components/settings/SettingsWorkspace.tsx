@@ -15,7 +15,7 @@ import {
   type PageKey,
   type PagePermissions,
 } from "@/lib/pages";
-import { printSaleReceipt } from "@/lib/print";
+import { printSaleReceipt, testPrinterConnection } from "@/lib/print";
 import {
   DEFAULT_PRINT_BRIDGE_URL,
   fetchSettings,
@@ -23,8 +23,10 @@ import {
   saveSettings,
   subscribeSettings,
   type CafeSettings,
+  type PrintCopies,
   type PrintMode,
 } from "@/lib/settings";
+import { syncFailureText } from "@/lib/sync-logic";
 import { ensureLocalUsers, fetchUsers, readUsers, saveUser, subscribeUsers, type CafeUser } from "@/lib/users";
 import { useShell } from "@/components/shell/ShellContext";
 
@@ -38,6 +40,8 @@ export function SettingsWorkspace({ username }: { username: string }) {
   const [users, setUsers] = useState<CafeUser[]>(() => readUsers());
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [printerStatus, setPrinterStatus] = useState("لم يُختبر الاتصال بعد.");
+  const [testingPrinter, setTestingPrinter] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
 
@@ -65,7 +69,7 @@ export function SettingsWorkspace({ username }: { username: string }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.includes("تعذرت") || toast.includes("الانتظار") ? 6000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -73,8 +77,9 @@ export function SettingsWorkspace({ username }: { username: string }) {
     setSettings(next);
     setPending(true);
     try {
-      await saveSettings(next);
-      setToast("تم حفظ الإعدادات.");
+      const result = await saveSettings(next);
+      setSettings(result.settings);
+      setToast(result.synced ? "تم حفظ الإعدادات." : syncFailureText(result.error));
     } finally {
       setPending(false);
     }
@@ -133,7 +138,7 @@ export function SettingsWorkspace({ username }: { username: string }) {
       }
       setUsers(result.users);
       fillUser(null);
-      setToast("تم حفظ المستخدم.");
+      setToast(result.synced ? "تم حفظ المستخدم." : syncFailureText(result.error));
     } finally {
       setPending(false);
     }
@@ -225,14 +230,20 @@ export function SettingsWorkspace({ username }: { username: string }) {
             </label>
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={settings.cash_drawer} onChange={(event) => patch("cash_drawer", event.target.checked)} />
-              درج النقد مفعّل
+              فتح درج النقد
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={settings.auto_cut} onChange={(event) => patch("auto_cut", event.target.checked)} />
+              قص الورق تلقائياً
             </label>
             <fieldset className="grid gap-2">
-              <legend className="text-sm font-medium">وضع الطباعة</legend>
+              <legend className="text-sm font-medium">طريقة الاتصال</legend>
               {(
                 [
-                  ["silent_print", "طباعة صامتة عبر الوكيل المحلي"],
-                  ["iframe", "طباعة عبر إطار مخفي"],
+                  ["silent_bridge", "وكيل محلي / جسر HTTP"],
+                  ["network_escpos", "طابعة شبكة أو واي فاي"],
+                  ["browser_silent_iframe", "إطار المتصفح المخفي"],
+                  ["disabled", "إيقاف الطباعة التلقائية"],
                 ] as Array<[PrintMode, string]>
               ).map(([value, label]) => (
                 <label key={value} className="flex min-h-11 items-center gap-2 text-sm">
@@ -241,7 +252,12 @@ export function SettingsWorkspace({ username }: { username: string }) {
                     name="print_mode"
                     checked={settings.print_mode === value}
                     onChange={() => {
-                      const next = { ...settings, print_mode: value, silent_print: value === "silent_print" };
+                      const next = {
+                        ...settings,
+                        print_mode: value,
+                        silent_print: value === "silent_bridge" || value === "network_escpos",
+                        auto_print: value !== "disabled",
+                      };
                       setSettings(next);
                     }}
                   />
@@ -259,10 +275,76 @@ export function SettingsWorkspace({ username }: { username: string }) {
                 className={field}
               />
             </label>
+            {settings.print_mode === "network_escpos" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="grid gap-2 text-sm">
+                  <span className="font-medium">عنوان الطابعة</span>
+                  <input
+                    dir="ltr"
+                    value={settings.printer_host}
+                    onChange={(event) => patch("printer_host", event.target.value)}
+                    className={field}
+                  />
+                </label>
+                <label className="grid gap-2 text-sm">
+                  <span className="font-medium">المنفذ</span>
+                  <input
+                    dir="ltr"
+                    inputMode="numeric"
+                    value={String(settings.printer_port)}
+                    onChange={(event) => patch("printer_port", Number(event.target.value) || 9100)}
+                    className={field}
+                  />
+                </label>
+              </div>
+            ) : null}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-2 text-sm">
+                <span className="font-medium">عرض الورق</span>
+                <select
+                  value={settings.paper_width}
+                  onChange={(event) => patch("paper_width", event.target.value === "58mm" ? "58mm" : "80mm")}
+                  className={field}
+                >
+                  <option value="80mm">80mm</option>
+                  <option value="58mm">58mm</option>
+                </select>
+              </label>
+              <label className="grid gap-2 text-sm">
+                <span className="font-medium">عدد النسخ</span>
+                <select
+                  value={settings.print_copies}
+                  onChange={(event) => patch("print_copies", Number(event.target.value) as PrintCopies)}
+                  className={field}
+                >
+                  <option value={1}>1</option>
+                  <option value={2}>2</option>
+                  <option value={3}>3</option>
+                </select>
+              </label>
+            </div>
+            <p role="status" className="rounded-xl border border-line bg-canvas px-3 py-2 text-sm">
+              {printerStatus}
+            </p>
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <button type="submit" disabled={pending} className="min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-white disabled:opacity-60">
               حفظ الأجهزة
+            </button>
+            <button
+              type="button"
+              disabled={testingPrinter}
+              onClick={() => {
+                setTestingPrinter(true);
+                void testPrinterConnection(settings).then((result) => {
+                  setPrinterStatus(result.message);
+                  setToast(result.message);
+                  setTestingPrinter(false);
+                });
+              }}
+              className="min-h-11 rounded-xl border border-line px-4 text-sm font-medium disabled:opacity-60"
+            >
+              {testingPrinter ? "جارٍ الاختبار..." : "اختبار الاتصال"}
             </button>
             <button
               type="button"
@@ -272,12 +354,12 @@ export function SettingsWorkspace({ username }: { username: string }) {
                   settings,
                   node: previewRef.current,
                 }).then((result) => {
-                  setToast(result.notice ?? "أُرسل أمر طباعة تجريبية.");
+                  setToast(result.notice ?? "أُرسلت فاتورة تجريبية.");
                 });
               }}
               className="min-h-11 rounded-xl border border-line px-4 text-sm font-medium"
             >
-              طباعة تجريبية
+              طباعة فاتورة تجريبية
             </button>
           </div>
           <div ref={previewRef} className="mt-5">

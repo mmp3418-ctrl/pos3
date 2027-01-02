@@ -14,6 +14,7 @@ import {
   mergeOutboxStores,
   nextBackoffMs,
   pickRemoteOrCache,
+  syncFailureText,
   type OutboxItem,
 } from "./sync-logic.ts";
 
@@ -57,10 +58,15 @@ test("missing table 42P01 keeps the local cache", () => {
   assert.deepEqual(kept, cached);
 });
 
-test("empty remote does not wipe a populated cache", () => {
+test("successful empty remote replaces a populated cache", () => {
   const cached = [{ id: "latte" }];
   const kept = pickRemoteOrCache({ rows: [], missing: false }, cached, (row) => row as { id: string });
-  assert.deepEqual(kept, cached);
+  assert.deepEqual(kept, []);
+});
+
+test("sync failure text keeps the server reason", () => {
+  assert.equal(syncFailureText("offline", false), "لا يوجد اتصال. حُفظت العملية في قائمة الانتظار.");
+  assert.equal(syncFailureText("اسم المنتج مطلوب"), "تعذرت المزامنة: اسم المنتج مطلوب");
 });
 
 test("fifo outbox waits on the head during backoff", () => {

@@ -4,7 +4,7 @@ import { emitEvent, subscribeEvent } from "@/lib/realtime";
 import { callRpc, fetchTable } from "@/lib/rpc";
 import { readList, writeJson } from "@/lib/json-store";
 import { mergeByKey, pickRemoteOrCache } from "@/lib/sync-logic";
-import { enqueueOp, pendingOf } from "@/lib/syncEngine";
+import { commitOp, deviceId, pendingOf } from "@/lib/syncEngine";
 
 export const EXPENSES_KEY = "cafe7070.expenses";
 export const EXPENSES_OUTBOX_KEY = "cafe7070.expenses-outbox";
@@ -92,19 +92,10 @@ export async function sendExpenseUpsert(
   payload: ExpensePayload,
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
+  const op_key = meta?.op_key?.trim() || payload.idempotency_key;
+  const device_id = meta?.device_id?.trim() || deviceId();
   return callRpc("cafe_upsert_expense", [
-    {
-      p_id: payload.id,
-      p_idempotency_key: meta?.op_key ?? payload.idempotency_key,
-      p_device_id: meta?.device_id ?? "",
-      p_title: payload.title,
-      p_category: payload.category,
-      p_amount: payload.amount,
-      p_payment_method: payload.payment_method,
-      p_date: payload.date,
-      p_notes: payload.notes,
-    },
-    { p_payload: { ...payload, op_key: meta?.op_key, device_id: meta?.device_id } },
+    { p_payload: { ...payload, idempotency_key: payload.idempotency_key, op_key, device_id } },
   ]);
 }
 
@@ -112,14 +103,15 @@ export async function sendExpenseDelete(
   id: string,
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
+  const op_key = meta?.op_key?.trim() || id;
+  const device_id = meta?.device_id?.trim() || deviceId();
   return callRpc("cafe_delete_expense", [
-    { p_id: id, p_op_key: meta?.op_key, p_device_id: meta?.device_id },
-    { p_payload: { id, op_key: meta?.op_key, device_id: meta?.device_id } },
-    { id },
+    { p_id: id },
+    { p_payload: { id, idempotency_key: op_key, op_key, device_id } },
   ]);
 }
 
-export function saveExpenseLocally(input: {
+export async function saveExpenseLocally(input: {
   id?: string;
   title: string;
   category: ExpenseCategory;
@@ -127,7 +119,7 @@ export function saveExpenseLocally(input: {
   payment_method: ExpensePayment;
   date: string;
   notes: string;
-}): ExpensePayload {
+}): Promise<{ payload: ExpensePayload; synced: boolean; error: string | null }> {
   const existing = input.id ? readExpenses().find((row) => row.id === input.id) : undefined;
   const payload: ExpensePayload = {
     id: input.id?.trim() || crypto.randomUUID(),
@@ -146,24 +138,24 @@ export function saveExpenseLocally(input: {
       ? current.map((row) => (row.id === payload.id ? payload : row))
       : [payload, ...current],
   );
-  enqueueOp({
+  const result = await commitOp({
     type: "expense_upsert",
     payload,
     op_key: payload.idempotency_key,
     entity_id: payload.id,
   });
-  return payload;
+  return { payload, synced: result.synced, error: result.error };
 }
 
-export function deleteExpenseLocally(id: string): ExpensePayload[] {
+export async function deleteExpenseLocally(id: string): Promise<{ rows: ExpensePayload[]; synced: boolean; error: string | null }> {
   const next = writeExpenses(readExpenses().filter((row) => row.id !== id));
-  enqueueOp({
+  const result = await commitOp({
     type: "expense_delete",
     payload: { id },
     op_key: crypto.randomUUID(),
     entity_id: id,
   });
-  return next;
+  return { rows: next, synced: result.synced, error: result.error };
 }
 
 export async function fetchExpenses(): Promise<ExpensePayload[]> {

@@ -46,7 +46,26 @@ body {
   }
 }
 
+.receipt-preview {
+  font-variant-numeric: tabular-nums;
+}
+
+@page receipt-58 {
+  size: 58mm auto;
+  margin: 0;
+}
+
 @media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+  }
   .app-shell aside,
   .app-shell header,
   .no-print {
@@ -61,5 +80,17 @@ body {
   .app-shell main {
     background: white !important;
     overflow: visible !important;
+  }
+  .receipt-preview {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 4mm 3mm !important;
+    border: 0 !important;
+  }
+  .receipt-preview[data-paper="58mm"] {
+    page: receipt-58;
+    width: 58mm !important;
+    max-width: 58mm !important;
   }
 }

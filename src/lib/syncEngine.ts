@@ -134,15 +134,27 @@ export function enqueueOp(input: {
   return op_key;
 }
 
+export async function commitOp(input: {
+  type: SyncOpType;
+  payload: unknown;
+  op_key?: string;
+  entity_id?: string;
+}): Promise<{ synced: boolean; error: string | null; op_key: string }> {
+  const op_key = enqueueOp(input);
+  await flushOutbox();
+  const queued = readOutbox().find((item) => item.op_key === op_key);
+  if (!queued) {
+    return { synced: true, error: null, op_key };
+  }
+  return {
+    synced: false,
+    error: queued.last_error || (isOnline() ? "تعذر حفظ العملية في الخادم" : "offline"),
+    op_key,
+  };
+}
+
 async function recordSyncOp(item: OutboxItem): Promise<void> {
   await callRpc("cafe_record_sync_op", [
-    {
-      p_op_key: item.op_key,
-      p_idempotency_key: item.op_key,
-      p_device_id: item.device_id,
-      p_type: item.type,
-      p_created_at: item.created_at,
-    },
     {
       p_payload: {
         op_key: item.op_key,
@@ -152,7 +164,14 @@ async function recordSyncOp(item: OutboxItem): Promise<void> {
         created_at: item.created_at,
       },
     },
-  ]);
+    {
+      p_op_key: item.op_key,
+      p_idempotency_key: item.op_key,
+      p_device_id: item.device_id,
+      p_type: item.type,
+      p_created_at: item.created_at,
+    },
+  ], 8000, true);
 }
 
 function armRetry(): void {
@@ -215,23 +234,24 @@ export async function flushOutbox(): Promise<void> {
         break;
       }
       const result = await handler(head.payload, head);
+      const latest = readOutbox();
       if (isRpcAcked(result)) {
         void recordSyncOp(head);
-        queue = queue.slice(1);
+        queue = latest.filter((item) => item.op_key !== head.op_key);
         writeOutbox(queue);
         continue;
       }
       const attempts = head.attempts + 1;
       const wait = isRetryableSyncError(result.error) ? 5000 : nextBackoffMs(attempts - 1);
-      queue = [
-        {
-          ...head,
-          attempts,
-          last_error: result.error,
-          next_retry_at: Date.now() + wait,
-        },
-        ...queue.slice(1),
-      ];
+      const failed = {
+        ...head,
+        attempts,
+        last_error: result.error,
+        next_retry_at: Date.now() + wait,
+      };
+      queue = latest.some((item) => item.op_key === head.op_key)
+        ? latest.map((item) => (item.op_key === head.op_key ? failed : item))
+        : latest;
       writeOutbox(queue);
       break;
     }

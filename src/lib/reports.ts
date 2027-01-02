@@ -4,6 +4,7 @@ import type { ExpensePayload } from "@/lib/expenses";
 import type { PurchasePayload } from "@/lib/purchases";
 import type { ReturnPayload } from "@/lib/returns";
 import type { PaymentMethod, SalePayload } from "@/lib/pos/types";
+import { openSales } from "@/lib/return-rpc";
 
 export type ReportKpis = {
   sales: number;
@@ -34,13 +35,14 @@ export function buildKpis(
   from: string,
   to: string,
 ): ReportKpis {
-  const salesTotal = sumMinor(sales.filter((row) => inRange(row.created_at, from, to)).map((row) => row.total));
+  const active = openSales(sales, returns);
+  const salesTotal = sumMinor(active.filter((row) => inRange(row.created_at, from, to)).map((row) => row.total));
   const returnsTotal = sumMinor(returns.filter((row) => inRange(row.created_at, from, to)).map((row) => row.total));
   const purchasesTotal = sumMinor(purchases.filter((row) => inRange(row.created_at, from, to)).map((row) => row.total));
   const expensesTotal = sumMinor(
     expenses.filter((row) => inRange(row.date, from, to)).map((row) => row.amount),
   );
-  const net = salesTotal - returnsTotal;
+  const net = salesTotal;
   return {
     sales: salesTotal,
     returns: returnsTotal,
@@ -58,7 +60,7 @@ export function paymentBreakdown(sales: SalePayload[], from: string, to: string)
     bank_transfer: 0,
     split: 0,
   };
-  for (const sale of sales.filter((row) => inRange(row.created_at, from, to))) {
+  for (const sale of sales.filter((row) => inRange(row.created_at, from, to) && row.status !== "refunded")) {
     totals.cash += toMinor(sale.cash_amount) ?? 0;
     totals.card += toMinor(sale.card_amount) ?? 0;
     totals.bank_transfer += toMinor(sale.bank_transfer_amount) ?? 0;
@@ -71,27 +73,17 @@ export function paymentBreakdown(sales: SalePayload[], from: string, to: string)
 
 export function topSellingItems(
   sales: SalePayload[],
-  returns: ReturnPayload[],
+  _returns: ReturnPayload[],
   from: string,
   to: string,
 ): TopItem[] {
   const map = new Map<string, TopItem>();
-  for (const sale of sales.filter((row) => inRange(row.created_at, from, to))) {
+  for (const sale of sales.filter((row) => inRange(row.created_at, from, to) && row.status !== "refunded")) {
     for (const item of sale.items) {
       const current = map.get(item.name) ?? { name: item.name, qty: 0, total: 0 };
       current.qty += item.qty;
       current.total += toMinor(item.line_total) ?? 0;
       map.set(item.name, current);
-    }
-  }
-  for (const row of returns.filter((entry) => inRange(entry.created_at, from, to))) {
-    for (const item of row.items) {
-      const current = map.get(item.name);
-      if (!current) {
-        continue;
-      }
-      current.qty = Math.max(0, current.qty - item.qty);
-      current.total = Math.max(0, current.total - (toMinor(item.line_total) ?? 0));
     }
   }
   return [...map.values()].sort((a, b) => b.qty - a.qty || b.total - a.total).slice(0, 8);

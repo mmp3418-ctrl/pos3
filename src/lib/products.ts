@@ -6,7 +6,7 @@ import {
 import { fromMinor } from "@/lib/money";
 import type { CafeProduct } from "@/lib/pos/types";
 import { callRpc } from "@/lib/rpc";
-import { enqueueOp } from "@/lib/syncEngine";
+import { commitOp, deviceId } from "@/lib/syncEngine";
 
 export const PRODUCTS_OUTBOX_KEY = "cafe7070.products-outbox";
 
@@ -21,18 +21,25 @@ export async function sendProductUpsert(
     wholesale_price: fromMinor(product.wholesale_price_minor),
     stock: product.stock,
   };
+  const op_key = meta?.op_key?.trim() || product.id;
+  const device_id = meta?.device_id?.trim() || deviceId();
   return callRpc("cafe_upsert_product", [
+    {
+      p_payload: {
+        ...row,
+        category: product.category,
+        idempotency_key: op_key,
+        op_key,
+        device_id,
+      },
+    },
     {
       p_id: row.id,
       p_name: row.name,
       p_price: row.price,
       p_wholesale_price: row.wholesale_price,
       p_stock: row.stock,
-      p_idempotency_key: meta?.op_key ?? product.id,
-      p_device_id: meta?.device_id ?? "",
     },
-    { p_payload: { ...row, op_key: meta?.op_key, device_id: meta?.device_id } },
-    row,
   ]);
 }
 
@@ -40,10 +47,11 @@ export async function sendProductDelete(
   id: string,
   meta?: { op_key: string; device_id: string },
 ): Promise<{ ok: boolean; error: string | null }> {
+  const op_key = meta?.op_key?.trim() || id;
+  const device_id = meta?.device_id?.trim() || deviceId();
   const result = await callRpc("cafe_delete_product", [
-    { p_id: id, p_op_key: meta?.op_key, p_device_id: meta?.device_id },
-    { p_payload: { id, op_key: meta?.op_key, device_id: meta?.device_id } },
-    { id },
+    { p_id: id },
+    { p_payload: { id, idempotency_key: op_key, op_key, device_id } },
   ]);
   if (!result.ok && /not found|p0002|no rows/i.test(result.error ?? "")) {
     return { ok: true, error: null };
@@ -51,14 +59,14 @@ export async function sendProductDelete(
   return result;
 }
 
-export function saveProductLocally(input: {
+export async function saveProductLocally(input: {
   id?: string;
   name: string;
   price_minor: number;
   wholesale_price_minor: number;
   stock: number;
   category?: string;
-}): CafeProduct[] {
+}): Promise<{ products: CafeProduct[]; synced: boolean; error: string | null }> {
   const existing = input.id ? readCachedProducts().find((row) => row.id === input.id) : undefined;
   const product: CafeProduct = {
     id: input.id?.trim() || crypto.randomUUID(),
@@ -69,22 +77,22 @@ export function saveProductLocally(input: {
     category: input.category?.trim() || existing?.category || "عام",
   };
   const next = upsertCachedProduct(product);
-  enqueueOp({
+  const result = await commitOp({
     type: "product_upsert",
     payload: product,
     op_key: crypto.randomUUID(),
     entity_id: product.id,
   });
-  return next;
+  return { products: next, synced: result.synced, error: result.error };
 }
 
-export function deleteProductLocally(id: string): CafeProduct[] {
+export async function deleteProductLocally(id: string): Promise<{ products: CafeProduct[]; synced: boolean; error: string | null }> {
   const next = removeCachedProduct(id);
-  enqueueOp({
+  const result = await commitOp({
     type: "product_delete",
     payload: { id },
     op_key: crypto.randomUUID(),
     entity_id: id,
   });
-  return next;
+  return { products: next, synced: result.synced, error: result.error };
 }
