@@ -1,11 +1,12 @@
 "use client";
 
-import { AppWindow, Bluetooth, Network, Pencil, PlugZap, Plus, Printer, Server, Trash2, Usb } from "lucide-react";
+import { AppWindow, Bluetooth, MonitorCheck, Network, Pencil, PlugZap, Plus, Printer, Server, Trash2, Usb } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/pos/ConfirmDialog";
 import { LabelPreview } from "@/components/receipt/LabelPreview";
 import { ReceiptPreview, sampleSale } from "@/components/receipt/ReceiptPreview";
+import { ConnectedPrintersCard } from "@/components/settings/ConnectedPrintersCard";
 import { PrinterDrawer } from "@/components/settings/PrinterDrawer";
 import { dangerButton, Field, fieldClass, primaryButton, secondaryButton, Switch } from "@/components/ui/controls";
 import { Icon } from "@/components/ui/Icon";
@@ -28,6 +29,7 @@ import {
 import { applyPrinter, type CafeSettings } from "@/lib/settings";
 
 const CONNECTION_ICONS: Record<PrinterConnection, typeof Usb> = {
+  os_agent: MonitorCheck,
   bluetooth: Bluetooth,
   usb: Usb,
   network: Network,
@@ -110,6 +112,11 @@ export function PrintersTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sample]);
 
+  function printSample(printer: PrinterProfile) {
+    setBusyId(printer.id);
+    setSample(printer);
+  }
+
   async function test(printer: PrinterProfile) {
     setBusyId(printer.id);
     const result = await testPrinterConnection(printer);
@@ -124,6 +131,14 @@ export function PrintersTab({
   return (
     <div className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="grid content-start gap-4">
+        <ConnectedPrintersCard
+          settings={settings}
+          pending={pending}
+          testing={busyId !== null}
+          onPersist={onPersist}
+          onNotice={onNotice}
+          onTest={printSample}
+        />
         <section className="rounded-2xl border border-line bg-card">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4 sm:px-5">
             <h2 className="text-base font-semibold">الطابعات</h2>
@@ -188,10 +203,7 @@ export function PrintersTab({
                       <button
                         type="button"
                         disabled={busyId !== null}
-                        onClick={() => {
-                          setBusyId(printer.id);
-                          setSample(printer);
-                        }}
+                        onClick={() => printSample(printer)}
                         className={secondaryButton}
                       >
                         <Icon icon={Printer} />

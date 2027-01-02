@@ -17,7 +17,7 @@ export const PRINT_BRIDGE_NOTICE = "تعذر الاتصال بالطابعة ا�
 export const BROWSER_FALLBACK_NOTICE = "وكيل الطباعة لا يستجيب. فُتحت الطباعة من المتصفح.";
 
 export type PrintResult = { ok: boolean; notice: string | null };
-type BridgeResult = "ok" | "rejected" | "timeout" | "unreachable";
+type BridgeResult = { status: "ok" | "timeout" | "unreachable" } | { status: "rejected"; reason: string };
 
 export function receiptWidthPx(settings: CafeSettings): number {
   return settings.paper_width === "58mm" ? 220 : 302;
@@ -88,9 +88,13 @@ export async function postPrintBridge(
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    return response.ok ? "ok" : "rejected";
+    if (response.ok) {
+      return { status: "ok" };
+    }
+    const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    return { status: "rejected", reason: typeof body?.error === "string" ? body.error.trim() : "" };
   } catch {
-    return controller.signal.aborted ? "timeout" : "unreachable";
+    return { status: controller.signal.aborted ? "timeout" : "unreachable" };
   } finally {
     window.clearTimeout(timer);
   }
@@ -127,7 +131,7 @@ export async function testPrinterConnection(
       agentUp: false,
       message:
         result.status === null
-          ? `لا يستجيب وكيل الطباعة على ${agent} من هذا الجهاز. الطباعة اليدوية ستفتح من المتصفح.`
+          ? `لا يستجيب وكيل الطباعة على ${agent} من هذا الجهاز. ستفتح الطباعة من المتصفح.`
           : `وكيل الطباعة على ${agent} رد بالحالة ${result.status}.`,
     };
   }
@@ -139,6 +143,18 @@ export async function testPrinterConnection(
       printer.connection_type === "bridge_silent" || !target
         ? `الوكيل متصل خلال ${result.latency_ms} مللي ثانية. جرّب الطباعة للتأكد من الطابعة.`
         : `الوكيل متصل خلال ${result.latency_ms} مللي ثانية. جرّب الطباعة للتأكد من ${target}.`,
+  };
+}
+
+/** Job body for a printer installed in Windows. The agent prints `receipt` through the driver named in `printerName`. */
+function osAgentPayload(printer: PrinterProfile, receipt: Record<string, unknown>, openDrawer: boolean) {
+  return {
+    printerName: printer.detected_os_name || printer.name,
+    paperMm: printer.paper_mm,
+    autoCut: printer.auto_cut,
+    openDrawer,
+    copies: printer.copies,
+    receipt,
   };
 }
 
@@ -165,17 +181,18 @@ function bridgePayload(printer: PrinterProfile, settings: CafeSettings): Record<
 
 /**
  * Sends one job. The agent receives `copies` and repeats the job itself.
- * `interactive` allows opening the browser print sheet when the agent is not running on this device;
- * a timeout never falls back because the agent may already have printed.
+ * When no agent runs on this device the job goes to the hidden iframe instead. A timeout never falls back,
+ * because the agent may already have printed.
  */
 async function sendJob(input: {
   printer: PrinterProfile;
   settings: CafeSettings;
   payload: Record<string, unknown>;
   node?: HTMLElement | null;
-  interactive: boolean;
 }): Promise<PrintResult> {
-  const { printer, settings, node } = input;
+  const { printer, settings } = input;
+  // Copied now: the next sale may replace the receipt on the page while the agent is being tried.
+  const node = input.node ? (input.node.cloneNode(true) as HTMLElement) : null;
   const printInBrowser = () => {
     if (!node) {
       return false;
@@ -186,17 +203,21 @@ async function sendJob(input: {
   if (printer.connection_type === "browser_iframe") {
     return printInBrowser() ? { ok: true, notice: null } : { ok: false, notice: "تعذر تجهيز الطباعة." };
   }
-  const result = await postPrintBridge(printer.bridge_url, { ...bridgePayload(printer, settings), ...input.payload });
-  if (result === "ok") {
+  // Any HTTP answer means an agent is running. Checking first keeps a dead agent from looking like a lost job.
+  const agentUp = (await pingPrintAgent(printer.health_url)).status !== null;
+  const result: BridgeResult = agentUp
+    ? await postPrintBridge(printer.bridge_url, input.payload)
+    : { status: "unreachable" };
+  if (result.status === "ok") {
     return { ok: true, notice: null };
   }
-  if (result === "timeout") {
+  if (result.status === "timeout") {
     return { ok: false, notice: "لم يؤكد وكيل الطباعة وصول المهمة. تحقق من الطابعة قبل الإعادة." };
   }
-  if (result === "rejected") {
-    return { ok: false, notice: "وكيل الطباعة رفض المهمة." };
+  if (result.status === "rejected") {
+    return { ok: false, notice: result.reason || "وكيل الطباعة رفض المهمة. تحقق من اسم الطابعة في الإعدادات." };
   }
-  if (input.interactive && printInBrowser()) {
+  if (printInBrowser()) {
     return { ok: true, notice: BROWSER_FALLBACK_NOTICE };
   }
   return { ok: false, notice: PRINT_BRIDGE_NOTICE };
@@ -207,7 +228,6 @@ export async function printSaleReceipt(input: {
   settings: CafeSettings;
   node?: HTMLElement | null;
   printer?: PrinterProfile;
-  interactive?: boolean;
 }): Promise<PrintResult> {
   const printer =
     input.printer ?? activeReceiptPrinter(input.settings.printers, input.settings.active_printer_id);
@@ -215,17 +235,22 @@ export async function printSaleReceipt(input: {
     return { ok: false, notice: "لا توجد طابعة إيصالات مفعّلة. أضفها من الإعدادات." };
   }
   const settings = applyPrinter(input.settings, printer);
+  const text = receiptText(input.sale, settings);
+  const openDrawer = settings.cash_drawer && (toMinor(input.sale.cash_amount) ?? 0) > 0;
   return sendJob({
     printer,
     settings,
     node: input.node,
-    interactive: input.interactive ?? true,
-    payload: {
-      type: "escpos",
-      text: receiptText(input.sale, settings),
-      raw_base64: bytesToBase64(buildEscPos(input.sale, settings)),
-      open_drawer: settings.cash_drawer && (toMinor(input.sale.cash_amount) ?? 0) > 0,
-    },
+    payload:
+      printer.connection_type === "os_agent"
+        ? osAgentPayload(printer, { text, sale: input.sale }, openDrawer)
+        : {
+            ...bridgePayload(printer, settings),
+            type: "escpos",
+            text,
+            raw_base64: bytesToBase64(buildEscPos(input.sale, settings)),
+            open_drawer: openDrawer,
+          },
   });
 }
 
@@ -235,17 +260,22 @@ export async function printLabelSample(input: {
   node?: HTMLElement | null;
 }): Promise<PrintResult> {
   const { printer } = input;
+  const settings = applyPrinter(input.settings, printer);
+  const text = `${LABEL_SAMPLE.title}\n${LABEL_SAMPLE.code}`;
   return sendJob({
     printer,
-    settings: applyPrinter(input.settings, printer),
+    settings,
     node: input.node,
-    interactive: true,
-    payload: {
-      type: "label",
-      language: "tspl",
-      text: `${LABEL_SAMPLE.title}\n${LABEL_SAMPLE.code}`,
-      raw_base64: bytesToBase64(buildLabelTspl(printer.paper_mm)),
-      open_drawer: false,
-    },
+    payload:
+      printer.connection_type === "os_agent"
+        ? osAgentPayload(printer, { text }, false)
+        : {
+            ...bridgePayload(printer, settings),
+            type: "label",
+            language: "tspl",
+            text,
+            raw_base64: bytesToBase64(buildLabelTspl(printer.paper_mm)),
+            open_drawer: false,
+          },
   });
 }

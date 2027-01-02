@@ -1,6 +1,6 @@
 "use client";
 
-import { AppWindow, Bluetooth, Network, PlugZap, Printer, Receipt, Server, Tags, Usb } from "lucide-react";
+import { AppWindow, Bluetooth, MonitorCheck, Network, PlugZap, Printer, Receipt, Server, Tags, Usb } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { LabelPreview } from "@/components/receipt/LabelPreview";
@@ -27,6 +27,7 @@ const TECHNOLOGIES: Array<{ value: PrinterTechnology; title: string; hint: strin
 ];
 
 const CONNECTIONS: Array<{ value: PrinterConnection; title: string; hint: string; icon: typeof Receipt }> = [
+  { value: "os_agent", title: "مثبتة في ويندوز", hint: "عبر تعريف الطابعة والوكيل", icon: MonitorCheck },
   { value: "usb", title: "USB", hint: "طابعة موصولة بهذا الجهاز", icon: Usb },
   { value: "bluetooth", title: "بلوتوث", hint: "طابعة مقترنة لاسلكياً", icon: Bluetooth },
   { value: "network", title: "شبكة / LAN", hint: "عنوان IP ومنفذ 9100", icon: Network },
@@ -79,6 +80,7 @@ export function PrinterDrawer({
     return {
       ...draft,
       name: draft.name.trim(),
+      detected_os_name: draft.detected_os_name.trim(),
       network: { ...draft.network, host: draft.network.host.trim() },
       bridge_url: printEndpoint(draft.bridge_url),
       health_url: draft.bridge_url === initial.bridge_url ? draft.health_url : healthEndpoint(draft.bridge_url),
@@ -195,6 +197,23 @@ export function PrinterDrawer({
           options={CONNECTIONS}
           onChange={(connection_type) => patch({ connection_type })}
         />
+
+        {connection === "os_agent" ? (
+          <Field
+            label="اسم الطابعة في ويندوز"
+            error={errors.detected_os_name}
+            hint="مطابق تماماً لما يظهر في إعدادات ويندوز."
+          >
+            <input
+              dir="ltr"
+              value={draft.detected_os_name}
+              aria-invalid={Boolean(errors.detected_os_name)}
+              placeholder="Xprinter XP-80C"
+              onChange={(event) => patch({ detected_os_name: event.target.value, os_transport: "unknown" })}
+              className={fieldClass}
+            />
+          </Field>
+        ) : null}
 
         {connection === "bluetooth" ? (
           <div className="grid gap-4">

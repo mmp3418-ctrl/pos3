@@ -14,6 +14,7 @@ import { grandTotalMinor } from "@/lib/pos/cart-math";
 import { addProduct, removeItem, setQty } from "@/lib/pos/cart";
 import { decrementStock } from "@/lib/pos/product-fields";
 import type { CafeProduct, CartItem, PaymentMethod, SalePayload } from "@/lib/pos/types";
+import { autoDetectInstalledPrinter } from "@/lib/installed-printers";
 import { printSaleReceipt } from "@/lib/print";
 import { syncFailureText } from "@/lib/sync-logic";
 import { buildSale, commitSale } from "@/lib/sales";
@@ -69,6 +70,14 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
   }, [refreshProducts]);
 
   useEffect(() => {
+    void autoDetectInstalledPrinter().then((name) => {
+      if (name) {
+        setToast(`تم التعرف على Xprinter 80: ${name}`);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     if (!toast) {
       return;
     }
@@ -91,7 +100,6 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
         sale: printSale,
         settings,
         node: printRef.current,
-        interactive: false,
       }).then((result) => {
         if (cancelled) {
           return;

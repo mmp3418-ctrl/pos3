@@ -2,10 +2,20 @@ export const DEFAULT_PRINT_BRIDGE_URL = "http://127.0.0.1:9100";
 export const DEFAULT_PRINTER_PORT = 9100;
 
 export type PrinterTechnology = "thermal" | "label_thermal";
-export type PrinterConnection = "bluetooth" | "usb" | "network" | "bridge_silent" | "browser_iframe";
+export type PrinterConnection = "os_agent" | "bluetooth" | "usb" | "network" | "bridge_silent" | "browser_iframe";
 export type PrinterRole = "receipt" | "label";
 export type PrinterCopies = 1 | 2 | 3;
 export type PaperMm = 80 | 58;
+export type PrinterTransport = "usb" | "bluetooth" | "network" | "virtual" | "unknown";
+
+/** One printer as the local agent reports it. */
+export type ConnectedPrinter = {
+  name: string;
+  transport: PrinterTransport;
+  port: string;
+  isDefault: boolean;
+  status: string;
+};
 
 export type PrinterProfile = {
   id: string;
@@ -23,12 +33,17 @@ export type PrinterProfile = {
   bluetooth: { device_id: string; device_name: string; service_uuid: string };
   bridge_url: string;
   health_url: string;
+  /** Exact Windows printer name, as the agent lists it or as typed by hand. */
+  detected_os_name: string;
+  /** How that Windows printer is attached, when the agent said so. */
+  os_transport: PrinterTransport;
 };
 
 export type DeviceSupport = { bluetooth: boolean; usb: boolean; serial: boolean };
 export type PrinterStatusKind = "checking" | "agent" | "browser" | "unsupported" | "disabled";
 
 export const CONNECTION_LABELS: Record<PrinterConnection, string> = {
+  os_agent: "طابعة مثبتة في ويندوز",
   bluetooth: "بلوتوث",
   usb: "USB",
   network: "شبكة / LAN",
@@ -52,6 +67,14 @@ export const STATUS_LABELS: Record<PrinterStatusKind, string> = {
   browser: "جاهز للمتصفح",
   unsupported: "غير مدعوم في هذا الجهاز",
   disabled: "موقوفة",
+};
+
+export const TRANSPORT_LABELS: Record<PrinterTransport, string> = {
+  usb: "USB",
+  bluetooth: "بلوتوث",
+  network: "شبكة",
+  virtual: "طابعة برمجية",
+  unknown: "اتصال غير معروف",
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -95,6 +118,109 @@ export function healthEndpoint(raw: string | null | undefined): string {
   return `${normalizeBridgeUrl(raw).replace(/\/print$/i, "")}/health`;
 }
 
+export function installedPrintersEndpoint(raw: string | null | undefined): string {
+  return `${normalizeBridgeUrl(raw).replace(/\/print$/i, "")}/printers`;
+}
+
+const SIZE_80_TOKENS = ["xp-80", "xp80", "80mm", "pos-80"];
+
+/** True for an 80mm Xprinter driver name. Other Xprinter models (XP-58, XP-246B labels) are not receipt printers here. */
+export function isXprinter80(osName: string): boolean {
+  const name = osName.toLowerCase();
+  return SIZE_80_TOKENS.some((token) => name.includes(token)) || (name.includes("xprinter") && !/xp-?\d/.test(name));
+}
+
+/** Picks the receipt printer from the names Windows reports, preferring a name that states the 80mm size. */
+export function matchXprinter80(osNames: string[]): string | null {
+  const matches = osNames.filter(isXprinter80);
+  return (
+    matches.find((name) => SIZE_80_TOKENS.some((token) => name.toLowerCase().includes(token))) ?? matches[0] ?? null
+  );
+}
+
+/** Trusts the transport the agent names, and reads the Windows port only when it names none. */
+function mapTransport(value: unknown, port: string): PrinterTransport {
+  const transport = text(value).toLowerCase();
+  if (transport !== "unknown" && transport in TRANSPORT_LABELS) {
+    return transport as PrinterTransport;
+  }
+  if (/^(usb|dot4)/i.test(port)) {
+    return "usb";
+  }
+  if (/^bth|bluetooth/i.test(port)) {
+    return "bluetooth";
+  }
+  if (/^(wsd|ip_|tcp|\\\\)|^\d{1,3}(\.\d{1,3}){3}/i.test(port)) {
+    return "network";
+  }
+  return /^(portprompt|shrfax|nul|file|xpsport):?/i.test(port) ? "virtual" : "unknown";
+}
+
+const TRANSPORT_ORDER: PrinterTransport[] = ["usb", "bluetooth", "network", "unknown", "virtual"];
+
+/**
+ * Accepts `[{ name, transport, port, isDefault, status }]`, the same list under `printers`, or plain names.
+ * Returns null for any other body. Physical printers come first.
+ */
+export function parseConnectedPrinters(body: unknown): ConnectedPrinter[] | null {
+  const list = Array.isArray(body) ? body : asRecord(body).printers;
+  if (!Array.isArray(list)) {
+    return null;
+  }
+  const byName = new Map<string, ConnectedPrinter>();
+  for (const row of list) {
+    const data = asRecord(row);
+    const name = typeof row === "string" ? row.trim() : text(data.name);
+    if (name && !byName.has(name)) {
+      const port = text(data.port);
+      byName.set(name, {
+        name,
+        transport: mapTransport(data.transport, port),
+        port,
+        isDefault: data.isDefault === true,
+        status: text(data.status),
+      });
+    }
+  }
+  return [...byName.values()].sort(
+    (a, b) => TRANSPORT_ORDER.indexOf(a.transport) - TRANSPORT_ORDER.indexOf(b.transport),
+  );
+}
+
+/** Arabic for the common Windows states. Any other state is shown as the agent wrote it. */
+export function connectedStatus(status: string): { label: string; tone: "ok" | "warn" | "muted" } {
+  const state = status.toLowerCase().replace(/[\s_-]/g, "");
+  if (["ready", "normal", "idle", "online", "ok"].includes(state)) {
+    return { label: "جاهزة", tone: "ok" };
+  }
+  if (["printing", "busy", "processing"].includes(state)) {
+    return { label: "تطبع الآن", tone: "ok" };
+  }
+  if (["offline", "disconnected", "notavailable"].includes(state)) {
+    return { label: "غير متصلة", tone: "warn" };
+  }
+  if (["paperout", "nopaper"].includes(state)) {
+    return { label: "نفد الورق", tone: "warn" };
+  }
+  if (state === "paused") {
+    return { label: "متوقفة مؤقتاً", tone: "warn" };
+  }
+  if (state === "error") {
+    return { label: "خطأ في الطابعة", tone: "warn" };
+  }
+  return { label: !state || state === "unknown" ? "الحالة غير معروفة" : status, tone: "muted" };
+}
+
+/** A scan without a click never replaces a stored name or a connection that was chosen on purpose. */
+export function canAutoBind(printer: PrinterProfile): boolean {
+  return (
+    !printer.detected_os_name &&
+    (printer.connection_type === "usb" ||
+      printer.connection_type === "bridge_silent" ||
+      printer.connection_type === "os_agent")
+  );
+}
+
 function mapConnection(value: unknown): PrinterConnection {
   const connection = text(value);
   return connection in CONNECTION_LABELS ? (connection as PrinterConnection) : "bridge_silent";
@@ -116,6 +242,8 @@ export function createPrinter(input: Partial<PrinterProfile> & { id: string }): 
     bluetooth: { device_id: "", device_name: "", service_uuid: "" },
     bridge_url: printEndpoint(DEFAULT_PRINT_BRIDGE_URL),
     health_url: healthEndpoint(DEFAULT_PRINT_BRIDGE_URL),
+    detected_os_name: "",
+    os_transport: "unknown",
     ...input,
   };
 }
@@ -151,6 +279,8 @@ export function mapPrinter(value: unknown): PrinterProfile | null {
     },
     bridge_url,
     health_url: text(row.health_url) ? normalizeBridgeUrl(text(row.health_url)) : healthEndpoint(bridge_url),
+    detected_os_name: text(row.detected_os_name),
+    os_transport: mapTransport(row.os_transport, ""),
   });
 }
 
@@ -210,6 +340,17 @@ export function activeReceiptPrinter(printers: PrinterProfile[], activeId: strin
   return usable.find((printer) => printer.id === activeId) ?? usable[0] ?? null;
 }
 
+/** The Windows printer that receipts go to, or null when the active printer uses another connection. */
+export function selectedOsPrinter(
+  printers: PrinterProfile[],
+  activeId: string,
+): { name: string; transport: PrinterTransport } | null {
+  const active = activeReceiptPrinter(printers, activeId);
+  return active?.connection_type === "os_agent" && active.detected_os_name
+    ? { name: active.detected_os_name, transport: active.os_transport }
+    : null;
+}
+
 export function upsertPrinter(printers: PrinterProfile[], printer: PrinterProfile): PrinterProfile[] {
   return printers.some((row) => row.id === printer.id)
     ? printers.map((row) => (row.id === printer.id ? printer : row))
@@ -217,7 +358,7 @@ export function upsertPrinter(printers: PrinterProfile[], printer: PrinterProfil
 }
 
 export type PrinterErrors = Partial<
-  Record<"name" | "host" | "port" | "bluetooth" | "vendor_id" | "product_id" | "bridge_url", string>
+  Record<"name" | "detected_os_name" | "host" | "port" | "bluetooth" | "vendor_id" | "product_id" | "bridge_url", string>
 >;
 
 function isHttpUrl(value: string): boolean {
@@ -232,6 +373,9 @@ export function validatePrinter(printer: PrinterProfile): PrinterErrors {
   const errors: PrinterErrors = {};
   if (!printer.name.trim()) {
     errors.name = "اسم الطابعة مطلوب.";
+  }
+  if (printer.connection_type === "os_agent" && !printer.detected_os_name.trim()) {
+    errors.detected_os_name = "أدخل اسم الطابعة كما يظهر في ويندوز.";
   }
   if (printer.connection_type === "network") {
     if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(printer.network.host.trim())) {
@@ -264,6 +408,9 @@ export function validatePrinter(printer: PrinterProfile): PrinterErrors {
 }
 
 export function printerTarget(printer: PrinterProfile): string {
+  if (printer.connection_type === "os_agent") {
+    return printer.detected_os_name;
+  }
   if (printer.connection_type === "network") {
     return printer.network.host ? `${printer.network.host}:${printer.network.port}` : "";
   }

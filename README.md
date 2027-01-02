@@ -18,9 +18,26 @@ npm run dev
 تُدار من الإعدادات ← الطابعات والربط، وتُحفظ في `cafe_settings.hardware_settings.printers` مع `active_printer_id`.
 
 - `browser_iframe` تطبع من المتصفح مباشرة. يظهر مربع الطباعة إلا في Chrome بوضع `--kiosk-printing`.
-- `usb` و`bluetooth` و`network` و`bridge_silent` تمر عبر وكيل طباعة محلي على جهاز الكاشير. الوكيل ليس جزءاً من هذا المشروع.
+- `os_agent` تطبع عبر تعريف الطابعة المثبت في ويندوز. الاسم في `detected_os_name`، ويُختار من قائمة `GET /printers` (مهلة 2.5 ثانية) أو يُكتب يدوياً. الاختيار من القائمة يُحفظ عبر `cafe_set_connected_printers`، والاسم اليدوي أو المكتشف تلقائياً عبر `cafe_register_detected_printer`. إذا لم يتأكد الحفظ يُستخدم `cafe_save_settings` و`outbox`.
+- الاكتشاف التلقائي عند فتح الكاشير يتبع `hardware_settings.auto_detect_installed_printer`، ولا يستبدل اسماً محفوظاً ولا طابعة شبكة أو بلوتوث أو متصفح. يتجاهل موديلات Xprinter الأخرى مثل `XP-246B`.
+- `usb` و`bluetooth` و`network` و`bridge_silent` تمر عبر وكيل طباعة محلي على جهاز الكاشير. الوكيل المرفق في `print-agent` ينفّذ مهام `os_agent` فقط، والأنواع الأخرى تحتاج وكيلاً آخر.
 - الوكيل يوفّر `GET /health` و`POST /print` مع CORS. المهمة JSON فيها `type` (`escpos` أو `label`) و`raw_base64` و`text` و`copies` و`paper_width` و`open_drawer` و`printer`، ومعها `printer_host` و`printer_port` لطابعات الشبكة. الوكيل هو من يكرر المهمة حسب `copies`.
-- إذا لم يكن الوكيل يعمل، تفتح الطباعة اليدوية من المتصفح. الطباعة التلقائية بعد البيع تعرض تنبيهاً فقط.
+- مهمة `os_agent` مختلفة: `{ printerName, paperMm, autoCut, openDrawer, copies, receipt: { text, sale } }`. `GET /printers` يعيد مصفوفة `{ name, transport, port, isDefault, status }` مباشرة أو داخل `printers`. قيم `transport`: `usb` و`bluetooth` و`network` و`virtual` و`unknown`، وإذا غابت تُستنتج من المنفذ.
+- إذا لم يكن الوكيل يعمل، تفتح الطباعة من المتصفح، ومنها الطباعة التلقائية بعد البيع. إذا استلم الوكيل المهمة ولم يرد، يظهر تنبيه بلا إعادة طباعة حتى لا يتكرر الإيصال.
+- إذا رفض الوكيل المهمة يعيد `{ ok: false, error }`، ويظهر نص `error` للكاشير.
+- عند نشر النظام على HTTPS قد يطلب Chrome إذن الوصول إلى الشبكة المحلية قبل الاتصال بالوكيل.
+
+#### وكيل الطباعة
+
+برنامج ويندوز صغير في `print-agent/PrintAgent.cs`. يُبنى على جهاز الكاشير بمترجم .NET Framework المرفق مع ويندوز، فلا يحتاج إلى تثبيت أدوات.
+
+1. ثبّت تعريف الطابعة في ويندوز وجرّب «طباعة صفحة اختبار».
+2. انسخ مجلد `print-agent` إلى جهاز الكاشير وشغّل `install.cmd`. يعمل الوكيل بعدها تلقائياً مع ويندوز، ويظهر رمز «70» بجانب الساعة.
+3. افتح النظام. يسأل الوكيل مرة واحدة عن السماح لعنوان الموقع، فاختر «نعم» ثم حدّث قائمة الطابعات. عناوين `localhost` مسموحة بلا سؤال.
+
+- يستمع على `127.0.0.1:9100` فقط. المواقع المسموحة محفوظة في `%LOCALAPPDATA%\Cafe7070PrintAgent\allowed-sites.txt`.
+- الإيصال يُرسم صورة ثم يُرسل بأوامر ESC/POS مع القص وفتح الدرج. طابعات الملصقات والمكتب تطبع عبر تعريفها، بلا قص ولا درج.
+- للإزالة شغّل `uninstall.cmd`.
 
 ```bash
 npx tsc --noEmit

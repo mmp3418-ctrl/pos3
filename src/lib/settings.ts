@@ -7,6 +7,9 @@ import {
   mapCopies,
   mapPort,
   mapPrinters,
+  parseConnectedPrinters,
+  selectedOsPrinter,
+  type ConnectedPrinter,
   type PrinterCopies,
   type PrinterProfile,
 } from "@/lib/printers";
@@ -54,6 +57,9 @@ export type CafeSettings = {
   auto_print: boolean;
   printers: PrinterProfile[];
   active_printer_id: string;
+  auto_detect_installed_printer: boolean;
+  /** Last list an agent reported. It belongs to the computer that scanned, so screens never show it as live. */
+  connected_printers: ConnectedPrinter[];
 };
 
 export const DEFAULT_SETTINGS: CafeSettings = {
@@ -84,6 +90,8 @@ export const DEFAULT_SETTINGS: CafeSettings = {
   auto_print: true,
   printers: [],
   active_printer_id: "",
+  auto_detect_installed_printer: true,
+  connected_printers: [],
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -191,6 +199,8 @@ export function mapSettings(row: unknown): CafeSettings {
     auto_print: source.auto_print !== false && print_mode !== "disabled",
     printers: [],
     active_printer_id: "",
+    auto_detect_installed_printer: source.auto_detect_installed_printer !== false,
+    connected_printers: parseConnectedPrinters(source.connected_printers) ?? [],
   };
   const printers = Array.isArray(storedPrinters)
     ? mapPrinters(storedPrinters)
@@ -219,7 +229,8 @@ export function mapSettings(row: unknown): CafeSettings {
 export function settingsPayload(settings: CafeSettings, base: unknown): Record<string, unknown> {
   const invoice = asRecord(asRecord(base).invoice_settings);
   const hardware = asRecord(asRecord(base).hardware_settings);
-  const { printers, active_printer_id, ...flat } = settings;
+  const { printers, active_printer_id, auto_detect_installed_printer, connected_printers, ...flat } = settings;
+  const selected = selectedOsPrinter(printers, active_printer_id);
   return {
     ...flat,
     tax_number: settings.tax_id,
@@ -234,12 +245,17 @@ export function settingsPayload(settings: CafeSettings, base: unknown): Record<s
       show_cashier: settings.show_cashier,
       show_payment_breakdown: settings.show_payment_breakdown,
       auto_print: settings.auto_print,
-      print_mode: settings.print_mode,
+      print_mode: settings.auto_print ? settings.print_mode : "disabled",
     },
     hardware_settings: {
       ...hardware,
       printers,
       active_printer_id,
+      auto_detect_installed_printer,
+      selected_printer_name: selected?.name ?? null,
+      selected_printer_transport: selected?.transport ?? null,
+      // An empty list here can also mean a stored shape this client cannot read, so it never replaces one.
+      ...(connected_printers.length > 0 ? { connected_printers } : {}),
       silent_print: settings.silent_print,
       print_bridge_url: settings.print_bridge_url,
       cash_drawer: { ...asRecord(hardware.cash_drawer), enabled: settings.cash_drawer },
