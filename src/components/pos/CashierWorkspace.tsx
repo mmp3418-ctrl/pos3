@@ -17,13 +17,14 @@ import type { CafeProduct, CartItem, PaymentMethod, SalePayload } from "@/lib/po
 import { printNode } from "@/lib/print";
 import { buildSale, enqueueSale } from "@/lib/sales";
 import { readSettings } from "@/lib/settings";
+import { useShell } from "@/components/shell/ShellContext";
 
 export function CashierWorkspace({ cashier }: { cashier: string }) {
+  const { search } = useShell();
   const [products, setProducts] = useState<CafeProduct[]>(() => readCachedProducts());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [category, setCategory] = useState("الكل");
-  const [query, setQuery] = useState("");
   const [items, setItems] = useState<CartItem[]>([]);
   const [discountInput, setDiscountInput] = useState("");
   const [pending, setPending] = useState(false);
@@ -38,14 +39,14 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
     [products],
   );
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = search.trim().toLowerCase();
     return products.filter((product) => {
       if (category !== "الكل" && product.category !== category) {
         return false;
       }
       return !needle || product.name.toLowerCase().includes(needle);
     });
-  }, [category, products, query]);
+  }, [category, products, search]);
 
   const refreshProducts = useCallback(async () => {
     try {
@@ -125,11 +126,9 @@ export function CashierWorkspace({ cashier }: { cashier: string }) {
         products={visible}
         categories={categories}
         category={category}
-        query={query}
         loading={loading}
         error={error}
         onCategory={setCategory}
-        onQuery={setQuery}
         onAdd={(product) =>
           setItems((current) => {
             const inCart = current.find((entry) => entry.product_id === product.id)?.qty ?? 0;

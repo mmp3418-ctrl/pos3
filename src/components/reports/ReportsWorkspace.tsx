@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { useShell } from "@/components/shell/ShellContext";
 import { downloadCsv } from "@/lib/csv";
-import { rangeForPreset, toIsoDate, type DatePreset } from "@/lib/dates";
 import { fetchExpenses, readExpenses, subscribeExpenses } from "@/lib/expenses";
 import { formatLyd, formatLydSigned } from "@/lib/money";
 import { fetchPurchases, readPurchases, subscribePurchases } from "@/lib/purchases";
@@ -11,12 +11,8 @@ import { buildKpis, PAYMENT_LABELS, paymentBreakdown, topSellingItems } from "@/
 import { fetchReturns, readReturns, subscribeReturns } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
 
-const field = "min-h-11 rounded-xl border border-line bg-white px-3 text-ink";
-
 export function ReportsWorkspace() {
-  const [preset, setPreset] = useState<DatePreset>("today");
-  const [customFrom, setCustomFrom] = useState(() => toIsoDate(new Date()));
-  const [customTo, setCustomTo] = useState(() => toIsoDate(new Date()));
+  const { range } = useShell();
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -35,7 +31,6 @@ export function ReportsWorkspace() {
     };
   }, []);
 
-  const range = rangeForPreset(preset, customFrom, customTo);
   const kpis = useMemo(
     () => buildKpis(readSales(), readReturns(), readPurchases(), readExpenses(), range.from, range.to),
     [range.from, range.to, tick],
@@ -47,12 +42,12 @@ export function ReportsWorkspace() {
   );
 
   const cards = [
-    { label: "إجمالي المبيعات", value: kpis.sales },
-    { label: "المرتجعات", value: kpis.returns },
-    { label: "صافي المبيعات", value: kpis.net_sales },
-    { label: "المشتريات", value: kpis.purchases },
-    { label: "المصروفات", value: kpis.expenses },
-    { label: "صافي الربح التقديري", value: kpis.profit },
+    { label: "إجمالي المبيعات", value: kpis.sales, featured: true },
+    { label: "المرتجعات", value: kpis.returns, featured: false },
+    { label: "صافي المبيعات", value: kpis.net_sales, featured: false },
+    { label: "المشتريات", value: kpis.purchases, featured: false },
+    { label: "المصروفات", value: kpis.expenses, featured: false },
+    { label: "صافي الربح التقديري", value: kpis.profit, featured: false },
   ];
 
   function exportCsv() {
@@ -70,41 +65,11 @@ export function ReportsWorkspace() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">
-      <section className="no-print rounded-2xl border border-line bg-card p-5">
-        <h2 className="text-base font-semibold">فترة التقرير</h2>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {([
-            ["today", "اليوم"],
-            ["last7", "آخر 7 أيام"],
-            ["month", "هذا الشهر"],
-            ["custom", "مخصص"],
-          ] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={preset === value}
-              onClick={() => setPreset(value)}
-              className={`min-h-11 rounded-full px-4 text-sm font-medium ${
-                preset === value ? "bg-accent text-white" : "border border-line bg-white"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {preset === "custom" ? (
-          <div className="mt-3 flex flex-wrap gap-3">
-            <label className="grid gap-1 text-sm">
-              <span>من</span>
-              <input type="date" dir="ltr" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} className={field} />
-            </label>
-            <label className="grid gap-1 text-sm">
-              <span>إلى</span>
-              <input type="date" dir="ltr" value={customTo} onChange={(event) => setCustomTo(event.target.value)} className={field} />
-            </label>
-          </div>
-        ) : null}
-        <div className="mt-4 flex flex-wrap gap-2">
+      <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-5 py-4">
+        <p className="text-sm text-muted">
+          من {range.from} إلى {range.to}
+        </p>
+        <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => window.print()} className="min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-white">
             طباعة
           </button>
@@ -113,12 +78,14 @@ export function ReportsWorkspace() {
           </button>
         </div>
       </section>
-      <p className="text-sm text-muted">من {range.from} إلى {range.to}</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => (
-          <article key={card.label} className="rounded-2xl border border-line bg-card p-4">
-            <h3 className="text-sm text-muted">{card.label}</h3>
-              <p className="mt-2 text-2xl font-semibold tabular-nums">{formatLydSigned(card.value)}</p>
+          <article
+            key={card.label}
+            className={`rounded-2xl border p-4 ${card.featured ? "border-transparent bg-kpi text-white" : "border-line bg-card"}`}
+          >
+            <h3 className={`text-sm ${card.featured ? "text-zinc-300" : "text-muted"}`}>{card.label}</h3>
+            <p className="mt-2 text-2xl font-semibold tabular-nums">{formatLydSigned(card.value)}</p>
           </article>
         ))}
       </div>

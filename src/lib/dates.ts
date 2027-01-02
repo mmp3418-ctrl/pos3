@@ -39,6 +39,26 @@ export function rangeForPreset(preset: DatePreset, customFrom: string, customTo:
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
+export function addDays(isoDate: string, days: number): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  return toIsoDate(new Date(year, (month ?? 1) - 1, (day ?? 1) + days));
+}
+
+export function inclusiveDayCount(from: string, to: string): number {
+  return Math.trunc((startOfLocalDay(to) - startOfLocalDay(from)) / 86400000) + 1;
+}
+
+export function previousRange(from: string, to: string): { from: string; to: string } {
+  const days = Math.max(1, inclusiveDayCount(from, to));
+  const prevTo = addDays(from, -1);
+  return { from: addDays(prevTo, -(days - 1)), to: prevTo };
+}
+
+export function hourBucket(isoTimestamp: string): number {
+  const date = new Date(isoTimestamp);
+  return Number.isNaN(date.getTime()) ? 0 : date.getHours();
+}
+
 export function inRange(isoTimestamp: string, from: string, to: string): boolean {
   const time = Date.parse(isoTimestamp);
   if (!Number.isFinite(time)) {
@@ -56,4 +76,12 @@ export function formatDateTime(iso: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+export function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat("ar-LY", { timeStyle: "short" }).format(date);
 }

@@ -9,21 +9,22 @@ import { ProductTable } from "@/components/products/ProductTable";
 import { fetchProducts, readCachedProducts, subscribeProducts } from "@/lib/catalog";
 import type { CafeProduct } from "@/lib/pos/types";
 import { deleteProductLocally, saveProductLocally } from "@/lib/products";
+import { useShell } from "@/components/shell/ShellContext";
 
 export function ProductsWorkspace() {
+  const { search } = useShell();
   const [products, setProducts] = useState<CafeProduct[]>(() => readCachedProducts());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CafeProduct | null>(null);
   const [pending, setPending] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CafeProduct | null>(null);
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = search.trim().toLowerCase();
     return products.filter((product) => !needle || product.name.toLowerCase().includes(needle));
-  }, [products, query]);
+  }, [products, search]);
 
   const refresh = useCallback(async () => {
     try {
@@ -98,11 +99,9 @@ export function ProductsWorkspace() {
       />
       <ProductTable
         products={visible}
-        query={query}
         loading={loading}
         error={error}
         pending={pending}
-        onQuery={setQuery}
         onEdit={setEditing}
         onDelete={setDeleting}
       />

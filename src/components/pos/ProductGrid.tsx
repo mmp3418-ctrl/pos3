@@ -19,21 +19,17 @@ export function ProductGrid({
   products,
   categories,
   category,
-  query,
   loading,
   error,
   onCategory,
-  onQuery,
   onAdd,
 }: {
   products: CafeProduct[];
   categories: string[];
   category: string;
-  query: string;
   loading: boolean;
   error: string | null;
   onCategory: (value: string) => void;
-  onQuery: (value: string) => void;
   onAdd: (product: CafeProduct) => void;
 }) {
   return (
@@ -53,15 +49,6 @@ export function ProductGrid({
           </button>
         ))}
       </div>
-      <label className="grid gap-2 text-sm">
-        <span className="sr-only">بحث سريع</span>
-        <input
-          value={query}
-          onChange={(event) => onQuery(event.target.value)}
-          placeholder="بحث سريع"
-          className="min-h-11 rounded-xl border border-line bg-card px-3 text-ink"
-        />
-      </label>
       {error ? (
         <p role="alert" className="text-sm font-medium text-ink">
           {error}

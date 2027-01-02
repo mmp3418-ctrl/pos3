@@ -18,11 +18,12 @@ import {
   type ReturnPayload,
 } from "@/lib/returns";
 import { fetchSales, readSales, subscribeSales } from "@/lib/sales";
+import { useShell } from "@/components/shell/ShellContext";
 
 export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
+  const { search } = useShell();
   const [sales, setSales] = useState<SalePayload[]>(() => readSales());
   const [returns, setReturns] = useState<ReturnPayload[]>(() => readReturns());
-  const [query, setQuery] = useState("");
   const [details, setDetails] = useState<SalePayload | null>(null);
   const [returning, setReturning] = useState<SalePayload | null>(null);
   const [qtys, setQtys] = useState<Record<string, string>>({});
@@ -49,7 +50,7 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
   }, [toast]);
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = search.trim().toLowerCase();
     return sales.filter(
       (sale) =>
         !needle ||
@@ -57,7 +58,7 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
         sale.idempotency_key.toLowerCase().includes(needle) ||
         sale.items.some((item) => item.name.toLowerCase().includes(needle)),
     );
-  }, [query, sales]);
+  }, [search, sales]);
 
   function openReturn(sale: SalePayload) {
     setReturning(sale);
@@ -107,12 +108,6 @@ export function SalesReturnsWorkspace({ cashier }: { cashier: string }) {
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-base font-semibold">المبيعات</h2>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="بحث بالكاشير أو الصنف..."
-            className="mt-3 min-h-11 w-full rounded-xl border border-line bg-white px-3"
-          />
         </div>
         {visible.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">لا توجد فواتير مبيعات.</p>

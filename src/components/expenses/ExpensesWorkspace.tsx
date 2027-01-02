@@ -18,10 +18,12 @@ import {
   type ExpensePayment,
 } from "@/lib/expenses";
 import { formatLyd, toMinor } from "@/lib/money";
+import { useShell } from "@/components/shell/ShellContext";
 
 const field = "min-h-11 rounded-xl border border-line bg-white px-3 text-ink disabled:opacity-60";
 
 export function ExpensesWorkspace() {
+  const { search } = useShell();
   const [rows, setRows] = useState<ExpensePayload[]>(() => readExpenses());
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<ExpenseCategory>("operating");
@@ -48,15 +50,15 @@ export function ExpensesWorkspace() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const visible = useMemo(
-    () =>
-      rows.filter(
-        (row) =>
-          (filterCategory === "all" || row.category === filterCategory) &&
-          (!filterDate || row.date === filterDate),
-      ),
-    [filterCategory, filterDate, rows],
-  );
+  const visible = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return rows.filter(
+      (row) =>
+        (filterCategory === "all" || row.category === filterCategory) &&
+        (!filterDate || row.date === filterDate) &&
+        (!needle || row.title.toLowerCase().includes(needle) || row.notes.toLowerCase().includes(needle)),
+    );
+  }, [filterCategory, filterDate, rows, search]);
   const total = visible.reduce((sum, row) => sum + (toMinor(row.amount) ?? 0), 0);
 
   function fill(row: ExpensePayload | null) {

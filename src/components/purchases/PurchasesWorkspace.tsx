@@ -18,6 +18,7 @@ import {
   type PurchaseStatus,
 } from "@/lib/purchases";
 import { PURCHASE_STATUS_LABELS } from "@/lib/reports";
+import { useShell } from "@/components/shell/ShellContext";
 
 type DraftLine = { product_id: string; qty: string; unit_cost: string };
 
@@ -25,6 +26,7 @@ const field =
   "min-h-11 rounded-xl border border-line bg-white px-3 text-ink disabled:opacity-60";
 
 export function PurchasesWorkspace() {
+  const { search } = useShell();
   const [products, setProducts] = useState<CafeProduct[]>(() => readCachedProducts());
   const [rows, setRows] = useState<PurchasePayload[]>(() => readPurchases());
   const [supplier, setSupplier] = useState("");
@@ -59,6 +61,15 @@ export function PurchasesWorkspace() {
       lines.reduce((sum, line) => sum + (parseStock(line.qty) ?? 0) * (toMinor(line.unit_cost) ?? 0), 0),
     [lines],
   );
+  const visibleRows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return rows.filter(
+      (row) =>
+        !needle ||
+        row.supplier_name.toLowerCase().includes(needle) ||
+        row.items.some((item) => item.name.toLowerCase().includes(needle)),
+    );
+  }, [rows, search]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -221,7 +232,7 @@ export function PurchasesWorkspace() {
         <div className="border-b border-line px-5 py-4">
           <h2 className="text-base font-semibold">سجل المشتريات</h2>
         </div>
-        {rows.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted">لا توجد فواتير مشتريات بعد.</p>
         ) : (
           <table className="w-full min-w-[40rem] text-sm">
@@ -235,7 +246,7 @@ export function PurchasesWorkspace() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visibleRows.map((row) => (
                 <tr key={row.idempotency_key} className="border-b border-zinc-100">
                   <td className="px-5 py-3">{formatDateTime(row.created_at)}</td>
                   <td className="px-5 py-3 font-medium">{row.supplier_name}</td>

@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const PAGE_KEYS = ["pos", "products", "sales_returns", "purchases", "reports", "expenses", "settings"] as const;
+const PAGE_KEYS = [
+  "dashboard",
+  "pos",
+  "products",
+  "sales_returns",
+  "purchases",
+  "expenses",
+  "reports",
+  "settings",
+] as const;
 
 function defaultPermissions(role: "admin" | "cashier" | "staff") {
   const all = Object.fromEntries(PAGE_KEYS.map((key) => [key, false]));
@@ -21,9 +30,10 @@ test("admin can open every workspace tab", () => {
   }
 });
 
-test("cashier cannot open settings or reports by default", () => {
+test("cashier cannot open settings, reports, or dashboard by default", () => {
   const permissions = defaultPermissions("cashier");
   assert.equal(permissions.pos, true);
   assert.equal(permissions.settings, false);
   assert.equal(permissions.reports, false);
+  assert.equal(permissions.dashboard, false);
 });

@@ -3,15 +3,19 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
-import { CashierWorkspace } from "@/components/pos/CashierWorkspace";
+import { DashboardWorkspace } from "@/components/dashboard/DashboardWorkspace";
 import { ExpensesWorkspace } from "@/components/expenses/ExpensesWorkspace";
+import { CashierWorkspace } from "@/components/pos/CashierWorkspace";
 import { ProductsWorkspace } from "@/components/products/ProductsWorkspace";
 import { PurchasesWorkspace } from "@/components/purchases/PurchasesWorkspace";
 import { ReportsWorkspace } from "@/components/reports/ReportsWorkspace";
 import { SalesReturnsWorkspace } from "@/components/sales/SalesReturnsWorkspace";
 import { SettingsWorkspace } from "@/components/settings/SettingsWorkspace";
-import { ConnectionStatus } from "@/components/ui/ConnectionStatus";
-import { firstAllowedPage, PAGE_KEYS, PAGE_LABELS, type PageKey } from "@/lib/pages";
+import { AppSidebar } from "@/components/shell/AppSidebar";
+import { AppTopBar } from "@/components/shell/AppTopBar";
+import { ShellProvider } from "@/components/shell/ShellContext";
+import { rangeForPreset, toIsoDate, type DatePreset } from "@/lib/dates";
+import { firstAllowedPage, PAGE_KEYS, type PageKey } from "@/lib/pages";
 import { readSettings, subscribeSettings } from "@/lib/settings";
 import { startCafeSync } from "@/lib/sync";
 import { ensureLocalUsers, permissionsFor, subscribeUsers } from "@/lib/users";
@@ -24,9 +28,15 @@ export function DashboardShell({
   onLogout: () => void;
 }) {
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const [page, setPage] = useState<PageKey>("pos");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [page, setPage] = useState<PageKey>(() => firstAllowedPage(permissionsFor(username)));
   const [settings, setSettings] = useState(() => readSettings());
   const [permTick, setPermTick] = useState(0);
+  const [search, setSearch] = useState("");
+  const [preset, setPreset] = useState<DatePreset>("today");
+  const today = toIsoDate(new Date());
+  const [customFrom, setCustomFrom] = useState(today);
+  const [customTo, setCustomTo] = useState(today);
 
   useEffect(() => {
     let stopped = false;
@@ -52,6 +62,7 @@ export function DashboardShell({
 
   const permissions = useMemo(() => permissionsFor(username), [permTick, username]);
   const allowed = PAGE_KEYS.filter((key) => permissions[key]);
+  const range = rangeForPreset(preset, customFrom, customTo);
 
   useEffect(() => {
     if (!permissions[page]) {
@@ -59,61 +70,63 @@ export function DashboardShell({
     }
   }, [page, permissions]);
 
+  useEffect(() => {
+    setSearch("");
+  }, [page]);
+
   return (
-    <div className="app-shell flex h-dvh min-h-dvh overflow-hidden bg-frame text-sm text-zinc-100">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 bg-frame-raised px-5 py-4">
-          <div>
-            <p className="text-base font-semibold text-white">{settings.business_name}</p>
-            <p className="mt-0.5 text-zinc-300">{settings.address}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ConnectionStatus />
-            <p className="px-2 text-zinc-200">
-              المستخدم: <span className="font-medium text-white">{username}</span>
-            </p>
-            <button
-              type="button"
-              onClick={() => setPasswordOpen(true)}
-              className="min-h-11 rounded-xl border border-white/15 px-3 font-medium text-white hover:bg-white/5"
-            >
-              تغيير كلمة المرور
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="min-h-11 rounded-xl bg-white px-3 font-semibold text-ink"
-            >
-              تسجيل الخروج
-            </button>
-          </div>
-        </header>
-        <main className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-3xl bg-canvas p-4 text-ink sm:p-5">
-          <nav aria-label="أقسام المنظومة" className="mb-4 flex flex-wrap gap-2">
-            {allowed.map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-current={page === key ? "page" : undefined}
-                onClick={() => setPage(key)}
-                className={`min-h-11 rounded-full px-4 font-medium ${
-                  page === key ? "bg-accent text-white" : "border border-line bg-card text-ink"
-                }`}
-              >
-                {PAGE_LABELS[key]}
-              </button>
-            ))}
-          </nav>
-          <div className={page === "pos" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            <CashierWorkspace cashier={username} />
-          </div>
-          {page === "products" ? <ProductsWorkspace /> : null}
-          {page === "sales_returns" ? <SalesReturnsWorkspace cashier={username} /> : null}
-          {page === "purchases" ? <PurchasesWorkspace /> : null}
-          {page === "reports" ? <ReportsWorkspace /> : null}
-          {page === "expenses" ? <ExpensesWorkspace /> : null}
-          {page === "settings" ? <SettingsWorkspace username={username} /> : null}
-        </main>
+    <div className="app-shell flex h-dvh min-h-dvh overflow-hidden bg-frame text-sm">
+      <AppSidebar
+        allowed={allowed}
+        page={page}
+        username={username}
+        settings={settings}
+        mobileOpen={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onPage={setPage}
+        onPassword={() => setPasswordOpen(true)}
+        onLogout={onLogout}
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-ink">
+        <ShellProvider
+          value={{
+            page,
+            search,
+            setSearch,
+            preset,
+            setPreset,
+            customFrom,
+            customTo,
+            setCustomFrom,
+            setCustomTo,
+            range,
+          }}
+        >
+          <AppTopBar
+            page={page}
+            search={search}
+            onSearch={setSearch}
+            preset={preset}
+            onPreset={setPreset}
+            customFrom={customFrom}
+            customTo={customTo}
+            onCustomFrom={setCustomFrom}
+            onCustomTo={setCustomTo}
+            onMenu={() => setMenuOpen(true)}
+          />
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-5">
+            {page === "dashboard" ? <DashboardWorkspace /> : null}
+            <div className={page === "pos" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+              <CashierWorkspace cashier={username} />
+            </div>
+            {page === "products" ? <ProductsWorkspace /> : null}
+            {page === "sales_returns" ? <SalesReturnsWorkspace cashier={username} /> : null}
+            {page === "purchases" ? <PurchasesWorkspace /> : null}
+            {page === "expenses" ? <ExpensesWorkspace /> : null}
+            {page === "reports" ? <ReportsWorkspace /> : null}
+            {page === "settings" ? <SettingsWorkspace username={username} /> : null}
+          </main>
+        </ShellProvider>
       </div>
       {passwordOpen ? (
         <ChangePasswordDialog username={username} onClose={() => setPasswordOpen(false)} />

@@ -17,20 +17,16 @@ function stockClass(stock: number): string {
 
 export function ProductTable({
   products,
-  query,
   loading,
   error,
   pending,
-  onQuery,
   onEdit,
   onDelete,
 }: {
   products: CafeProduct[];
-  query: string;
   loading: boolean;
   error: string | null;
   pending: boolean;
-  onQuery: (value: string) => void;
   onEdit: (product: CafeProduct) => void;
   onDelete: (product: CafeProduct) => void;
 }) {
@@ -38,15 +34,6 @@ export function ProductTable({
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-card">
       <div className="border-b border-line px-5 py-4">
         <h2 className="text-base font-semibold text-ink">قائمة المنتجات</h2>
-        <label className="mt-3 grid gap-2 text-sm">
-          <span className="sr-only">بحث عن منتج</span>
-          <input
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            placeholder="بحث باسم المنتج..."
-            className="min-h-11 rounded-xl border border-line bg-white px-3 text-ink"
-          />
-        </label>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-5 py-3">
         {error ? (
@@ -57,9 +44,7 @@ export function ProductTable({
         {loading && products.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted">جارٍ تحميل المنتجات...</p>
         ) : products.length === 0 ? (
-          <p className="py-12 text-center text-sm text-muted">
-            {query.trim() ? "لا توجد أصناف مطابقة." : "لا توجد منتجات."}
-          </p>
+          <p className="py-12 text-center text-sm text-muted">لا توجد منتجات.</p>
         ) : (
           <>
             <ul className="divide-y divide-zinc-100 md:hidden">

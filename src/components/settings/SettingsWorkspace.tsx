@@ -24,11 +24,13 @@ import {
   type CafeSettings,
 } from "@/lib/settings";
 import { ensureLocalUsers, fetchUsers, readUsers, saveUser, subscribeUsers, type CafeUser } from "@/lib/users";
+import { useShell } from "@/components/shell/ShellContext";
 
 const field = "min-h-11 rounded-xl border border-line bg-white px-3 text-ink disabled:opacity-60";
 type SettingsTab = "business" | "hardware" | "invoice" | "users";
 
 export function SettingsWorkspace({ username }: { username: string }) {
+  const { search } = useShell();
   const [tab, setTab] = useState<SettingsTab>("business");
   const [settings, setSettings] = useState<CafeSettings>(() => readSettings());
   const [users, setUsers] = useState<CafeUser[]>(() => readUsers());
@@ -386,7 +388,16 @@ export function SettingsWorkspace({ username }: { username: string }) {
               <h2 className="text-base font-semibold">المستخدمون</h2>
             </div>
             <ul className="divide-y divide-zinc-100">
-              {users.map((user) => (
+              {users
+                .filter((user) => {
+                  const needle = search.trim().toLowerCase();
+                  return (
+                    !needle ||
+                    user.username.toLowerCase().includes(needle) ||
+                    user.full_name.toLowerCase().includes(needle)
+                  );
+                })
+                .map((user) => (
                 <li key={user.id} className="flex items-center justify-between gap-3 px-5 py-3">
                   <div>
                     <p className="font-medium">{user.full_name}</p>

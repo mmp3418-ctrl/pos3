@@ -1,22 +1,24 @@
 export const PAGE_KEYS = [
+  "dashboard",
   "pos",
   "products",
   "sales_returns",
   "purchases",
-  "reports",
   "expenses",
+  "reports",
   "settings",
 ] as const;
 
 export type PageKey = (typeof PAGE_KEYS)[number];
 
 export const PAGE_LABELS: Record<PageKey, string> = {
+  dashboard: "لوحة التحكم",
   pos: "الكاشير",
   products: "المنتجات",
   sales_returns: "المبيعات والمرتجعات",
   purchases: "المشتريات",
-  reports: "التقارير",
   expenses: "المصروفات",
+  reports: "التقارير",
   settings: "الإعدادات",
 };
 
@@ -32,12 +34,13 @@ export type PagePermissions = Record<PageKey, boolean>;
 
 export function allPermissions(allowed: boolean): PagePermissions {
   return {
+    dashboard: allowed,
     pos: allowed,
     products: allowed,
     sales_returns: allowed,
     purchases: allowed,
-    reports: allowed,
     expenses: allowed,
+    reports: allowed,
     settings: allowed,
   };
 }
@@ -75,4 +78,23 @@ export function normalizePermissions(value: unknown, fallback: PagePermissions):
 
 export function firstAllowedPage(permissions: PagePermissions): PageKey {
   return PAGE_KEYS.find((key) => permissions[key]) ?? "pos";
+}
+
+export function searchPlaceholder(page: PageKey): string {
+  if (page === "pos" || page === "products") {
+    return "بحث عن صنف";
+  }
+  if (page === "sales_returns" || page === "dashboard") {
+    return "بحث في الفواتير";
+  }
+  if (page === "purchases") {
+    return "بحث في المشتريات";
+  }
+  if (page === "expenses") {
+    return "بحث في المصروفات";
+  }
+  if (page === "settings") {
+    return "بحث في المستخدمين";
+  }
+  return "بحث";
 }
